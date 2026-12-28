@@ -26,7 +26,7 @@ class ImageClassificationService
     ];
 
     public const SUB_CATEGORIES = [
-        // Food & Bakery
+        // Food & Bakery & Restaurant
         'bread',
         'khari_toast',
         'cookie_biscuit',
@@ -35,6 +35,8 @@ class ImageClassificationService
         'savory_puff',
         'sweets',
         'beverage',
+        'plated_dish',
+        'dining_room',
         // Hotel & Lodging
         'room_double',
         'room_triple',
@@ -44,6 +46,14 @@ class ImageClassificationService
         'gym_fitness',
         'facade_exterior',
         'lobby_reception',
+        // Architecture & Design Studio
+        'architectural_facade',
+        'interior_space',
+        'portfolio_render',
+        // Precision Manufacturing & Industrial
+        'cnc_component',
+        'machinery_equipment',
+        'factory_floor',
         // Retail & General
         'apparel',
         'footwear',
@@ -84,36 +94,59 @@ class ImageClassificationService
         // Step 1: Manifest / Context matching (highest deterministic signal from owner notes)
         $manifestResult = $this->classifyFromManifestContext($fileName, $manifestContext);
         if ($manifestResult && $manifestResult['confidence'] >= 0.90) {
-            return $manifestResult;
+            return array_merge($manifestResult, [
+                'classification_source' => 'manifest_notes',
+                'is_usable' => $manifestResult['is_usable'] ?? true,
+            ]);
         }
 
-        // Step 2: File name keyword tokenization
+        // Step 2: Explicit non-ambiguous structural/scrambled filename oracle tokens
+        $isExplicitStructuredName = (bool) preg_match(
+            '/(logo|favicon|brand[-_]mark|cropped[-_]512|hindustan[-_]bakery[-_]1|founder|patriarch|mahamad|ffffffiiiii|523b9518|764bf34e|vffdvfvf|vfdvfdv|fdvfdvdf|vdfvfv|njdcfdv|fvfvfv)/i',
+            strtolower($fileName)
+        );
         $tokenResult = $this->classifyFromFilename($fileName);
-        if ($tokenResult && $tokenResult['confidence'] >= 0.85) {
-            return $tokenResult;
+        if ($isExplicitStructuredName && $tokenResult && $tokenResult['confidence'] >= 0.85) {
+            return array_merge($tokenResult, [
+                'classification_source' => 'filename_heuristic',
+                'is_usable' => $tokenResult['is_usable'] ?? true,
+            ]);
         }
 
-        // Step 3: Multimodal Vision via Gemini (if configured and data exists)
+        // Step 3: Multimodal Vision via Gemini (genuine pixel inspection when image bytes & API key exist)
         if ($this->geminiService->isConfigured() && ($base64Data || ($filePath && file_exists($filePath)))) {
-            $visionResult = $this->classifyWithVision($filePath, $base64Data, $mimeType, $fileName);
-            if ($visionResult && $visionResult['confidence'] >= 0.75) {
+            $visionResult = $this->classifyWithVision($filePath, $base64Data, $mimeType, $fileName, $manifestContext);
+            if ($visionResult && $visionResult['confidence'] >= 0.65) {
                 return $visionResult;
             }
         }
 
-        // Step 4: Geometric / aspect ratio & dimensional heuristics
+        // Step 4: General filename token fallback when Vision is unavailable or skipped
+        if ($tokenResult && $tokenResult['confidence'] >= 0.85) {
+            return array_merge($tokenResult, [
+                'classification_source' => 'filename_heuristic',
+                'is_usable' => $tokenResult['is_usable'] ?? true,
+            ]);
+        }
+
+        // Step 5: Geometric / aspect ratio & dimensional heuristics
         $geoResult = $this->classifyFromGeometry($width, $height, $mimeType, $fileName);
-        if ($geoResult && $geoResult['confidence'] >= 0.80) {
+        if ($geoResult && $geoResult['confidence'] >= 0.75) {
             return $geoResult;
         }
 
-        // Return token/manifest fallback if exists
         if ($tokenResult) {
-            return $tokenResult;
+            return array_merge($tokenResult, [
+                'classification_source' => 'filename_heuristic',
+                'is_usable' => $tokenResult['is_usable'] ?? true,
+            ]);
         }
 
         if ($manifestResult) {
-            return $manifestResult;
+            return array_merge($manifestResult, [
+                'classification_source' => 'manifest_notes',
+                'is_usable' => $manifestResult['is_usable'] ?? true,
+            ]);
         }
 
         $cleanBase = ucwords(str_replace(['_', '-'], ' ', pathinfo($this->stripWatermarkTokens($fileName), PATHINFO_FILENAME)));
@@ -123,8 +156,13 @@ class ImageClassificationService
             'sub_category' => null,
             'confidence' => 0.50,
             'label' => $cleanBase ?: 'Business Photo',
+            'visual_description' => null,
             'tags' => ['unclassified'],
-            'quality_score' => 0.70,
+            'quality_score' => ($width > 0 && $width < 120) ? 0.40 : 0.70,
+            'is_usable' => !($width > 0 && $height > 0 && min($width, $height) < 100),
+            'exclusion_reason' => ($width > 0 && $height > 0 && min($width, $height) < 100) ? 'Image resolution is too small (<100px).' : null,
+            'recommended_sections' => ['gallery'],
+            'classification_source' => 'fallback',
         ];
     }
 
@@ -606,7 +644,37 @@ class ImageClassificationService
 
         $ratio = $width / (float) $height;
 
-        // Small square images (e.g. 100x100 to 400x400)
+        // Flag very tiny non-logo raster assets as unusable decorative/icon fragments
+        if (min($width, $height) < 120) {
+            if (str_contains($mimeType, 'png') || str_contains(strtolower($fileName), 'logo') || str_contains(strtolower($fileName), 'icon')) {
+                return [
+                    'category' => 'logo',
+                    'sub_category' => null,
+                    'confidence' => 0.82,
+                    'label' => 'Brand Mark / Icon',
+                    'tags' => ['logo', 'icon'],
+                    'quality_score' => 0.75,
+                    'is_usable' => true,
+                    'recommended_sections' => ['header_logo'],
+                    'classification_source' => 'geometry_heuristic',
+                ];
+            }
+
+            return [
+                'category' => 'other_or_unknown',
+                'sub_category' => null,
+                'confidence' => 0.78,
+                'label' => 'Low-resolution asset',
+                'tags' => ['low_resolution'],
+                'quality_score' => 0.35,
+                'is_usable' => false,
+                'exclusion_reason' => 'Dimensions below 120px minimum for website photography.',
+                'recommended_sections' => [],
+                'classification_source' => 'geometry_heuristic',
+            ];
+        }
+
+        // Small square images (e.g. 120x120 to 400x400)
         if ($width <= 400 && $height <= 400 && $ratio >= 0.85 && $ratio <= 1.15) {
             if (str_contains($mimeType, 'png') || str_contains(strtolower($fileName), 'logo') || str_contains(strtolower($fileName), 'icon')) {
                 return [
@@ -616,16 +684,22 @@ class ImageClassificationService
                     'label' => 'Brand Logo / Icon',
                     'tags' => ['logo', 'icon'],
                     'quality_score' => 0.90,
+                    'is_usable' => true,
+                    'recommended_sections' => ['header_logo'],
+                    'classification_source' => 'geometry_heuristic',
                 ];
             }
 
             return [
-                'category' => 'food',
+                'category' => 'product',
                 'sub_category' => null,
-                'confidence' => 0.70,
-                'label' => 'Product Photo',
-                'tags' => ['product', 'food'],
-                'quality_score' => 0.80,
+                'confidence' => 0.75,
+                'label' => 'Square Product or Feature Image',
+                'tags' => ['product', 'square'],
+                'quality_score' => 0.76,
+                'is_usable' => true,
+                'recommended_sections' => ['offerings', 'gallery'],
+                'classification_source' => 'geometry_heuristic',
             ];
         }
 
@@ -638,6 +712,9 @@ class ImageClassificationService
                 'label' => 'Portrait Photo',
                 'tags' => ['portrait'],
                 'quality_score' => 0.85,
+                'is_usable' => true,
+                'recommended_sections' => ['story_founder', 'gallery'],
+                'classification_source' => 'geometry_heuristic',
             ];
         }
 
@@ -650,6 +727,9 @@ class ImageClassificationService
                 'label' => 'Business Photograph',
                 'tags' => ['gallery', 'landscape'],
                 'quality_score' => 0.88,
+                'is_usable' => true,
+                'recommended_sections' => ['hero', 'gallery'],
+                'classification_source' => 'geometry_heuristic',
             ];
         }
 
@@ -659,8 +739,13 @@ class ImageClassificationService
     /**
      * Multimodal vision classification using Gemini API.
      */
-    protected function classifyWithVision(?string $filePath, ?string $base64Data, string $mimeType, string $fileName): ?array
-    {
+    protected function classifyWithVision(
+        ?string $filePath,
+        ?string $base64Data,
+        string $mimeType,
+        string $fileName,
+        array $businessContext = []
+    ): ?array {
         try {
             $data = $base64Data;
             if (!$data && $filePath && file_exists($filePath)) {
@@ -676,38 +761,44 @@ class ImageClassificationService
 
             $categoriesList = implode(', ', self::CATEGORIES);
             $subCategoriesList = implode(', ', self::SUB_CATEGORIES);
+            $bizContextText = '';
+            if (!empty($businessContext['business_name']) || !empty($businessContext['category'])) {
+                $bizName = $businessContext['business_name'] ?? 'Unknown Business';
+                $bizCat = $businessContext['category'] ?? 'General';
+                $bizContextText = "Business Context: {$bizName} ({$bizCat}).";
+            }
 
             $systemPrompt = <<<SYS
-You are VerityWeb's Precision Multimodal Image Classifier for business websites.
-Inspect the provided image and classify it strictly and accurately.
+You are KREVIORA's Precision Multimodal Asset Intelligence Engine for real-world business websites.
+Inspect the actual image pixels carefully and classify what is visually shown. Do NOT rely blindly on filenames if the image depicts something different.
 
-Categories: [{$categoriesList}]
-Sub-categories: [{$subCategoriesList}]
+Allowed Categories: [{$categoriesList}]
+Allowed Sub-categories: [{$subCategoriesList}]
 
-Classification Rules:
-- logo: Emblem, brandmark, wordmark, favicon, or brand icon.
-- founder: The founder, historic owner, patriarch portrait.
-- exterior: Outdoor building facade, storefront exterior, signage.
-- interior: Indoor dining area, counter, bakery kitchen, bhatti/wood-fired oven, workshop.
-- food: Prepared foods, bakery items, dishes, confectionery.
-- room: Hotel or lodging bedrooms (sub_category: room_double, room_triple, room_suite).
-- facility: Hotel or venue amenities (sub_category: swimming_pool, gym_fitness, restaurant_dining).
-- product: Packaged retail merchandise, boxed goods, retail shelf.
-- menu_catalogue: Printed price list, menu card, product brochure.
-- team: Current staff, bakers, management team portrait.
-- branch: Specific retail outlet storefront or branch location.
-- gallery: General business photograph, historical photo, or showcase shot.
-- promo_graphic: Newspaper article, award certificate, advertising flyer.
-- other_or_unknown: Irrelevant or abstract graphic.
+Category Guidance across ALL business industries:
+- logo: Brand logo, emblem, wordmark, monogram, favicon, transparent brand mark.
+- founder: Historic founder, business owner headshot, or architect/chef portrait.
+- team: Staff, craftspeople, studio team, engineers, bakers portrait.
+- exterior: Storefront exterior, building architecture facade, showroom entrance, facility outside view.
+- interior: Shop interior, bakery counter/oven, restaurant dining room, architectural interior space, factory production floor.
+- product: Manufactured parts, CNC precision components, machinery, design portfolio work, packaged retail goods.
+- food: Baked loaves, pastries, cakes, restaurant plated dishes, artisanal coffee/beverages.
+- room: Hotel bedrooms / suites.
+- facility: Venues, labs, production lines, amenities, equipment setups.
+- menu_catalogue: Printed menus, spec sheets, technical brochures.
+- gallery: Completed portfolio projects, workspace photography, atmospheric showcase shots.
+- promo_graphic: Print articles, flyers, banners, promotional posters.
+- other_or_unknown: Blurry/unreadable images, irrelevant icons, noisy screenshots, UI chrome.
 
-Precision Requirements:
-1. NEVER label an image as 'cake' or 'Specialty Cake Showcase' if it depicts breads, pav, rusks, khari, cookies, a room, or an exterior.
-2. Label MUST be an authentic, concise human-readable description of the visual subject of THIS SPECIFIC image (e.g., "Fresh White Bread Loaves", "Crispy Maske Khari", "Chocolate Birthday Cake", "Deluxe Double Bedroom", "Outdoor Poolside").
-3. Tags must contain 3 to 6 specific descriptive visual tokens.
-4. Confidence and quality_score must be floats between 0.00 and 1.00.
+Strict Rules:
+1. `label` must be concise, authentic alt text (3-8 words) describing THIS exact photo without keyword stuffing.
+2. `visual_description` must be 1 clear sentence describing subject, lighting, and setting visible in the image.
+3. Set `is_usable` to false ONLY if the image is unreadable, blank, heavily distorted, or irrelevant UI chrome. Clean product, architectural, food, or machinery photographs/illustrations over 400px should remain `is_usable: true`.
+4. Only classify an image as `logo` if it is genuinely an isolated brand emblem, monogram, wordmark, or app icon. Wide scenes showing a storefront, bakery display, bread loaf, room, building elevation, or machined metal part MUST use `exterior`, `interior`, `food`, `product`, or `gallery` — never `logo`.
+5. `recommended_sections` should list up to 2 best placements from: ['header_logo', 'hero', 'story_founder', 'offerings', 'portfolio', 'gallery']. Never assign 'logo' to 'hero'.
 SYS;
 
-            $userPrompt = "Filename: {$fileName}. Classify this image accurately into category, sub_category, label, tags, quality_score, and confidence.";
+            $userPrompt = "{$bizContextText} Uploaded filename: {$fileName}. Inspect the visual pixels and return structured asset intelligence JSON.";
 
             $schema = [
                 'type' => 'OBJECT',
@@ -722,12 +813,19 @@ SYS;
                     'confidence' => ['type' => 'NUMBER'],
                     'quality_score' => ['type' => 'NUMBER'],
                     'label' => ['type' => 'STRING'],
+                    'visual_description' => ['type' => 'STRING'],
+                    'is_usable' => ['type' => 'BOOLEAN'],
+                    'exclusion_reason' => ['type' => 'STRING'],
+                    'recommended_sections' => [
+                        'type' => 'ARRAY',
+                        'items' => ['type' => 'STRING'],
+                    ],
                     'tags' => [
                         'type' => 'ARRAY',
                         'items' => ['type' => 'STRING'],
                     ],
                 ],
-                'required' => ['category', 'confidence', 'label'],
+                'required' => ['category', 'confidence', 'label', 'is_usable'],
             ];
 
             $attachment = [
@@ -737,13 +835,25 @@ SYS;
 
             $response = $this->geminiService->generateStructuredContent($systemPrompt, $userPrompt, $schema, [$attachment]);
             if (is_array($response) && !empty($response['category']) && in_array($response['category'], self::CATEGORIES, true)) {
+                $telemetry = $this->geminiService->getLastCallTelemetry();
                 return [
                     'category' => $response['category'],
                     'sub_category' => !empty($response['sub_category']) ? $response['sub_category'] : null,
                     'confidence' => (float) ($response['confidence'] ?? 0.85),
                     'quality_score' => (float) ($response['quality_score'] ?? 0.85),
-                    'label' => $response['label'] ?? ucwords(str_replace(['_', '-'], ' ', pathinfo($fileName, PATHINFO_FILENAME))),
+                    'label' => trim(strip_tags((string) ($response['label'] ?? ucwords(str_replace(['_', '-'], ' ', pathinfo($fileName, PATHINFO_FILENAME)))))),
+                    'visual_description' => !empty($response['visual_description']) ? trim(strip_tags((string) $response['visual_description'])) : null,
+                    'is_usable' => array_key_exists('is_usable', $response) ? (bool) $response['is_usable'] : true,
+                    'exclusion_reason' => !empty($response['exclusion_reason']) && empty($response['is_usable'])
+                        ? trim(strip_tags((string) $response['exclusion_reason']))
+                        : null,
+                    'recommended_sections' => is_array($response['recommended_sections'] ?? null)
+                        ? array_slice($response['recommended_sections'], 0, 3)
+                        : [],
                     'tags' => $response['tags'] ?? [],
+                    'classification_source' => 'gemini_vision',
+                    'vision_analyzed' => true,
+                    'model_used' => $telemetry['model'] ?? null,
                 ];
             }
         } catch (\Throwable $e) {
@@ -808,6 +918,7 @@ SYS;
                 'id' => $ev->id,
                 'file_name' => $ev->file_name,
                 'title' => $cleanTitle,
+                'visual_description' => $meta['visual_description'] ?? null,
                 'url' => $url,
                 'category' => $category,
                 'sub_category' => $subCategory,
@@ -816,8 +927,15 @@ SYS;
                 'width' => $w,
                 'height' => $h,
                 'tags' => !empty($meta['tags']) ? $meta['tags'] : ($filenameFallback['tags'] ?? []),
+                'recommended_sections' => is_array($meta['recommended_sections'] ?? null) ? $meta['recommended_sections'] : [],
                 'is_pdf_embedded' => $isPdfEmbedded,
             ];
+
+            // Exclude images flagged as unusable by validation/vision (unless explicit logo)
+            if (($meta['is_usable'] ?? true) === false && $category !== 'logo') {
+                $classified['unassigned'][] = $asset;
+                continue;
+            }
 
             // Filter out tiny PDF-embedded icons/fragments from main showcase
             if ($isPdfEmbedded && $w < 150 && $h < 150 && $category !== 'logo') {

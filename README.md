@@ -1,309 +1,218 @@
-# VerityWeb
+# KREVIORA
 
-> **"Your business information. A website that gets it right."**
+> **"From business ideas to digital experiences."**
 
-VerityWeb is an evidence-grounded AI website builder designed for local businesses. Unlike generic AI site generators that hallucinate business details, VerityWeb operates under a non-negotiable core principle: **it must never invent business facts**.
+KREVIORA is an evidence-grounded AI website builder designed for small and local businesses. Instead of generating generic templates filled with fabricated business details, KREVIORA extracts verified facts from owner-provided documents, images, and links, lets the owner review and resolve conflicts, and builds a business-specific multi-page website inside a visual editor.
 
-- **Live Production URL:** [https://verityweb.onrender.com](https://verityweb.onrender.com)
-- **Live Published Demo Site:** [https://verityweb.onrender.com/sites/aarohan-creative-studio-test-only](https://verityweb.onrender.com/sites/aarohan-creative-studio-test-only)
-- **GitHub Repository:** [https://github.com/sujalkadam2906/VerityWeb](https://github.com/sujalkadam2906/VerityWeb)
-
----
-
-## 1. Problem Statement
-
-Small and local business owners (bakeries, auto repair shops, dental practices, specialty cafés) face a chronic dilemma when building a web presence:
-
-1. **Traditional website builders** (Wix, WordPress, Squarespace) require substantial time, manual data entry, layout tuning, and design skills.
-2. **Generative AI site builders** (prompt-to-website tools) frequently fabricate critical operational facts—hallucinating menus, inventing trading hours, generating fictitious phone numbers, or creating fake customer testimonials. A single hallucinated fact (such as incorrect operating hours or fictitious pricing) damages trust and causes operational disruption.
-
-VerityWeb solves this by grounding website generation entirely in verifiable evidence provided by the business owner.
+- **GitHub Repository:** [https://github.com/sujalkadam2906/kreviora](https://github.com/sujalkadam2906/kreviora)
+- **Author:** [Sujal Kadam](https://github.com/sujalkadam2906)
 
 ---
 
-## 2. Core Principle: Grounded Truth
+## 1. Problem Being Solved
 
-```
-[ Business Evidence ] ──▶ [ Extraction & Disambiguation ] ──▶ [ Fact Review & Conflict Resolution ] ──▶ [ Grounded Site Generation ]
-```
+Small business owners (bakeries, architecture & design studios, precision manufacturers, restaurants, hospitality venues) face two poor options when launching a website:
 
-VerityWeb enforces strict boundaries on business data:
+1. **Manual website builders** require significant design time, layout tuning, and repetitive data entry.
+2. **Generic AI site generators** frequently hallucinate critical operational facts—inventing prices, opening hours, addresses, certifications, or fake customer testimonials.
 
-- **Verified Information:** Facts extracted directly from authentic sources (digital PDFs, verified websites, explicit owner input) that have been confirmed by the business owner.
-- **Conflicting Information:** Divergent data detected across multiple sources (e.g., website states closing at 9 PM, but menu PDF states 10 PM). The system highlights conflicts and requires the owner to choose the canonical truth.
-- **Unverified Information:** Heuristic or lower-confidence extractions flagged with visual badges for owner review before inclusion.
-- **Missing Information:** If an operational detail (e.g., email address, Sunday trading hours, or certifications) is absent from the evidence, **VerityWeb deliberately leaves it omitted**. It will never fabricate placeholder contact details or generic reviews.
+KREVIORA solves this with a grounded pipeline: **every factual business claim must come from confirmed owner input or reviewed evidence**, while missing information is omitted or surfaced for review.
 
 ---
 
-## 3. Core Features
+## 2. Core Features Implemented
 
-- **Multi-Source Evidence Intake:**
-  - Ingest public business website URLs with automated metadata, contact, and text parsing.
-  - Upload digital PDF documents (menus, price lists, brochures).
-  - Upload brand assets (logos, photography, banners) with validation.
-  - Manual business profile entry (identity disambiguation: legal name, trading name, category, address, phone).
-- **Security-First Ingestion & Anti-SSRF:**
-  - Automated DNS verification, private IP filtering (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`), link-local / cloud metadata blocking (`169.254.169.254`), and payload size limits on URL ingestion.
-  - Controlled redirect following to prevent SSRF redirect-bypass vulnerabilities.
-  - Strict MIME-type and extension validation on document uploads.
-- **Fact Verification & Conflict Resolution Engine:**
-  - Automatic extraction of key business attributes (name, category, tagline, city, address, phone, email, hours, services).
-  - Visual review screen displaying confidence levels, source attribution links, and conflict badges.
-  - Granular owner controls: accept facts, resolve conflicts, edit values, or reject unverified items.
-- **Grounded AI Website Generation:**
-  - Powered by Google Gemini API (`gemini-1.5-flash` or `gemini-2.5-flash`) with structured JSON schema output and strict system instructions enforcing evidence-grounded copy and eliminating unsupported claims.
-  - Deterministic fallback generation: if Gemini is unavailable, unconfigured, or rate-limited, the application generates a complete, clean, professional website deterministically using verified facts.
-- **Interactive Live Editor & Premium UI Themes:**
-  - Live side-by-side preview and section-by-section editing (Hero, Story, Services, Menu/Products, Operating Hours, Contact/Location, Footer).
-  - Three selectable premium themes: **Emerald** (craft & organic), **Indigo** (modern digital studio), and **Slate** (refined corporate).
-  - Individual section regeneration using natural language prompts while retaining grounded facts.
-  - Reordering, visibility toggles, and instant updates.
-- **Truthful Publishing & Sharing:**
-  - Dynamic readiness checklist: verifies truth status, zero unresolved conflicts, and approved hours before publishing.
-  - One-click publishing to unique public slugs (`/sites/{slug}`).
-  - Instant unpublishing capability.
-  - Public asset delivery endpoint (`/sites/{slug}/assets/{evidence}`) for brand photography and logos.
-  - Accessible, fully responsive public layout supporting mobile, tablet, and desktop viewports.
-- **Multi-Tenant Security & Ownership:**
-  - Complete user isolation: projects, evidence, and facts are strictly bound to authenticated user accounts via Eloquent ownership scopes.
-  - Guests visiting the root route are redirected to `/login`, while authenticated users route to `/dashboard`.
+- **Marketing Homepage & Authentication**
+  - Responsive marketing homepage with interactive product demonstrations, scroll storytelling, examples showcase, and FAQ.
+  - Split-screen Laravel authentication (login, registration, password reset, email verification) with strict multi-user project isolation.
+- **Customer Dashboard (`Screen 02`)**
+  - Workspace overview displaying real project counts, draft/published status, quick actions, and onboarding empty state.
+- **Multi-Mode Project Creation & Source Upload (`Screen 03`)**
+  - Supports **Hybrid**, **Upload-first**, and **Guided-first** onboarding modes.
+  - Drag-and-drop upload for `PDF`, `JPG`, `JPEG`, `PNG`, and `WEBP` files (up to 10 MB application validation limit, subject to server PHP runtime limits).
+  - Saved-evidence list with authorized deletion, duplicate SHA-256 detection, and structured warnings for unsupported or unreadable sources.
+  - Direct URL ingestion with anti-SSRF protections (DNS/IP validation, private & cloud-metadata IP blocking, manual redirect inspection, and timeouts).
+- **AI Fact Review & Business Intelligence (`Screen 04` & `05.1`)**
+  - Structured business profile preserving source provenance (`owner_confirmed`, `uploaded_file`, `external_research`, `ai_inferred`).
+  - Conflict detection for mismatched phone numbers, operating hours, and addresses across sources; owner can edit, confirm, reject, or add facts manually.
+  - Multimodal image understanding via Google Gemini Vision (with `sha256` classification caching to avoid redundant API calls) and pure-PHP text extraction for digital PDFs inside prompt-injection boundaries (`[UNTRUSTED DOCUMENT DATA]`).
+  - Asset-to-section matching across Hero, Story, Offerings, Product Showcase, and Gallery with duplicate-placement prevention.
+- **AI Website Generation Engine & Visual Editor (`Screen 05`)**
+  - Category-aware creative direction and structured `DesignBlueprintSchema` producing distinct themes, hero layouts, offering layouts, story presentations, and gallery variants.
+  - Deterministic grounded fallback if Gemini is unconfigured, unavailable, or rate-limited.
+  - Three-pane Canva-inspired visual editor with click-to-select live canvas, section reordering/visibility, persistent multi-page editing, media usage badges, 7 canonical customer website themes, real quality checks, targeted AI section editing with revert, undo/redo, debounced autosave, `localStorage` recovery, and Desktop/Tablet/Mobile previews.
+  - Customer websites render inside an isolated `.public-site-root` so the platform theme never overrides a customer's brand theme.
+- **Publishing, Multi-Page Delivery, Slugs & SEO (`Screen 06`)**
+  - Immutable `published_snapshot` separating live published websites from working editor drafts, with one-click rollback to `previous_published_snapshot`.
+  - Pre-publish readiness checklist using real validation checks (no fabricated percentage scores).
+  - Persistent multi-page routing (`/sites/{slug}` and `/sites/{slug}/{pageSlug}`), returning `404` for unpublished/draft/unknown pages.
+  - Slug availability checks, reserved-word protection, uniqueness enforcement, and automatic `301` redirects on published slug changes.
+  - Per-page SEO metadata (title, meta description, canonical URL, Open Graph tags, favicon, robots directives), dynamic `/sitemap.xml`, per-site `/sites/{slug}/sitemap.xml`, `/robots.txt`, and grounded Schema.org JSON-LD.
+  - **Custom domain management foundation**: hostname validation, ownership uniqueness, and DNS TXT verification (`_kreviora-verification.{domain}`). *(Live custom-domain HTTPS/TLS routing requires external DNS and reverse-proxy configuration.)*
 
 ---
 
-## 4. Technology Stack
+## 3. Technology Stack
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Backend Framework** | Laravel 13 (v13.44.1) / PHP 8.3 |
-| **Frontend Architecture** | Inertia.js v2 + React 18 + TypeScript |
-| **Styling & Design** | Tailwind CSS + Headless UI + Lucide React |
-| **Database** | PostgreSQL (Supabase / local PostgreSQL / SQLite for tests) |
-| **AI Integration** | Google Gemini Generative Language API (`gemini-1.5-flash`) |
-| **Container & Runtime** | Docker (Alpine Linux) + Nginx + PHP-FPM + Supervisord |
-| **Hosting & Cloud** | Render Web Service (Docker Environment) |
+| **Backend** | Laravel 13 / PHP 8.3 |
+| **Frontend** | Inertia.js v2 + React 18 + TypeScript |
+| **Styling** | Tailwind CSS 3 + Headless UI |
 | **Build Tooling** | Vite 6 + Composer + npm |
-| **Testing** | PHPUnit (Feature & Unit Test Suites) |
+| **Database** | PostgreSQL (production/local) or SQLite (local/testing) |
+| **AI Integration** | Google Gemini Generative Language API (`gemini-flash-lite-latest`) |
+| **Testing** | PHPUnit 12 (Feature & Unit tests) + Playwright (E2E/visual QA) |
 
 ---
 
-## 5. System Architecture
+## 4. Architecture Overview
 
-```
-                                  [ Browser / Client ]
-                                            │
-                                            ▼
-                               [ Render Cloud Edge / TLS ]
-                                            │
-                                            ▼
-                    ┌───────────────────────────────────────────────┐
-                    │ Docker Container (Alpine Linux)               │
-                    │                                               │
-                    │  ┌──────────────┐     FastCGI    ┌──────────┐ │
-                    │  │ Nginx        │ ─────────────▶ │ PHP-FPM  │ │
-                    │  │ (Reverse     │ (127.0.0.1:    │ (PHP 8.3)│ │
-                    │  │  Proxy)      │        9000)   │          │ │
-                    │  └──────┬───────┘                └────┬─────┘ │
-                    │         │                             │       │
-                    │         ▼                             │       │
-                    │   Vite Manifest                       │       │
-                    │   Static Assets                       │       │
-                    └───────────────────────────────────────┼───────┘
-                                                            │
-                     ┌──────────────────────────────────────┴──────────────────────────────────────┐
-                     │                                                                             │
-                     ▼                                                                             ▼
-           [ Supabase PostgreSQL ]                                                       [ Google Gemini API ]
-      (Users, Projects, Evidences, Facts,                                           (Structured JSON Copywriting,
-             Sessions, Cache)                                                          Evidence-Grounded Copy)
+```text
+[ Sources: Manual Input · PDF · Images · URLs ]
+                      │
+                      ▼
+[ DocumentProcessingService · SourceResearchService · ImageClassificationService ]
+                      │
+                      ▼
+[ FactExtractionService & BusinessIntelligenceService ] ──▶ Owner Review & Conflict Resolution
+                      │
+                      ▼
+[ CreativeDirectionService · DesignBlueprintSchema · WebsiteGenerationService ]
+                      │
+                      ▼
+[ WebsiteValidationService ] ──▶ Visual Editor (Multi-Page, Draft Autosave, Undo/Redo)
+                      │
+                      ▼
+[ PublishingService · SeoService · DomainManagementService ] ──▶ Public Site (/sites/{slug})
 ```
 
 ---
 
-## 6. Application Workflow
-
-```
-1. Authenticate / Register ──▶ 2. Create Project (Intake URL, PDFs, Images)
-                                      │
-                                      ▼
-                               3. Evidence Extraction & Safety Checks (SSRF Filter, PDF Text Parsing)
-                                      │
-                                      ▼
-                               4. Fact Review & Conflict Resolution (Owner Confirms Canonical Facts)
-                                      │
-                                      ▼
-                               5. Website Generation (Gemini AI or Deterministic Fallback)
-                                      │
-                                      ▼
-                               6. Live Editor (Tune Copy, Toggle Sections, Per-Section AI Regenerate)
-                                      │
-                                      ▼
-                               7. Publish Site (Live public URL at /sites/{slug})
-```
-
----
-
-## 7. Local Development Setup
+## 5. Local Installation & Setup
 
 ### Prerequisites
 
-- **PHP 8.2 or 8.3** with extensions: `pdo`, `pdo_pgsql` or `pdo_sqlite`, `curl`, `mbstring`, `xml`, `zip`.
+- **PHP 8.3+** with `pdo`, `pdo_sqlite` or `pdo_pgsql`, `curl`, `mbstring`, `xml`, `zip`
 - **Composer** (v2.x)
-- **Node.js** (v18.x or v20.x) and **npm**
+- **Node.js** (v18+ / v20+) and **npm**
 - **Git**
 
-### Step-by-Step Installation
+### Setup Steps
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/sujalkadam2906/VerityWeb.git
-   cd VerityWeb
+   git clone https://github.com/sujalkadam2906/kreviora.git
+   cd kreviora
    ```
 
-2. **Install PHP dependencies:**
+2. **Install dependencies:**
    ```bash
    composer install
-   ```
-
-3. **Install JavaScript dependencies:**
-   ```bash
    npm install
    ```
 
-4. **Configure environment:**
+3. **Create environment configuration:**
    ```bash
    cp .env.example .env
    php artisan key:generate
    ```
 
-5. **Configure Database in `.env`:**
-   For quick local testing, you can use SQLite:
+4. **Configure database in `.env`** (SQLite for quick local development, or PostgreSQL):
    ```env
    DB_CONNECTION=sqlite
    ```
-   Or connect to a local or Supabase PostgreSQL instance:
-   ```env
-   DB_CONNECTION=pgsql
-   DB_HOST=127.0.0.1
-   DB_PORT=5432
-   DB_DATABASE=verityweb
-   DB_USERNAME=postgres
-   DB_PASSWORD=your_password
-   ```
 
-6. **Run Database Migrations:**
+5. **Run migrations:**
    ```bash
    php artisan migrate
    ```
 
-7. **Optional: Configure Gemini AI:**
-   Add your Google Gemini API key to `.env` (obtainable from [Google AI Studio](https://aistudio.google.com/)):
+6. **Optional — Configure Google Gemini API:**
    ```env
    GEMINI_API_KEY=your_gemini_api_key_here
-   GEMINI_MODEL=gemini-1.5-flash
+   GEMINI_MODEL=gemini-flash-lite-latest
+   GEMINI_TIMEOUT=30
    ```
-   *Note: If no API key is set, VerityWeb runs seamlessly using its built-in deterministic generation engine.*
+   *Without an API key, KREVIORA falls back cleanly to deterministic grounded synthesis.*
 
-8. **Start Development Servers:**
-   Terminal 1 (Vite Dev Server):
+7. **Start development servers:**
    ```bash
+   # Terminal 1 — Vite dev server
    npm run dev
-   ```
-   Terminal 2 (Laravel Server):
-   ```bash
+
+   # Terminal 2 — Laravel dev server
    php artisan serve
    ```
-   Visit `http://localhost:8000` in your browser.
+   Open `http://127.0.0.1:8000`.
 
 ---
 
-## 8. Environment Variables Reference
+## 6. Environment Variables Reference
 
-| Variable | Required | Description |
+See `.env.example` for the full template. Key variables:
+
+| Variable | Required | Purpose |
 | :--- | :--- | :--- |
-| `APP_NAME` | No | Application display name (`VerityWeb`) |
-| `APP_ENV` | Yes | Environment (`local` or `production`) |
-| `APP_KEY` | Yes | 32-character encryption key (`base64:...`) |
-| `APP_DEBUG` | Yes | Debug mode (`false` in production) |
-| `APP_URL` | Yes | Base URL (`https://verityweb.onrender.com`) |
-| `DB_CONNECTION` | Yes | Database driver (`pgsql` or `sqlite`) |
-| `DB_HOST` / `DB_PORT` | If pgsql | PostgreSQL host and port |
-| `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD` | If pgsql | Database credentials |
-| `DB_SSLMODE` | No | Set to `require` for Supabase pooled connections |
-| `SESSION_DRIVER` | Yes | Session storage driver (`database` recommended) |
-| `CACHE_STORE` | Yes | Cache store (`database` or `file`) |
-| `GEMINI_API_KEY` | Optional | Google Gemini API key for AI generation |
-| `GEMINI_MODEL` | No | Model slug (`gemini-1.5-flash` or `gemini-2.5-flash`) |
-| `GEMINI_TIMEOUT` | No | Timeout in seconds for AI calls (default: `30`) |
+| `APP_NAME` | No | Display name (`KREVIORA`) |
+| `APP_ENV` / `APP_DEBUG` | Yes | Environment mode (`local` / `production`) |
+| `APP_KEY` | Yes | Laravel encryption key (`php artisan key:generate`) |
+| `APP_URL` | Yes | Application base URL |
+| `DB_CONNECTION` | Yes | `pgsql` or `sqlite` |
+| `SESSION_DRIVER` / `CACHE_STORE` | Yes | `database` recommended |
+| `GEMINI_API_KEY` | Optional | Google Gemini API key (server-side only) |
+| `GEMINI_MODEL` | No | Model name (`gemini-flash-lite-latest`) |
+| `KREVIORA_PUBLIC_DOMAIN` | Optional | Base domain when subdomain routing is enabled |
+| `KREVIORA_SUBDOMAIN_ROUTING` | Optional | Toggle wildcard subdomain URLs (`false` by default) |
+| `KREVIORA_DNS_CNAME_TARGET` / `KREVIORA_DNS_A_RECORD` | Optional | DNS instructions shown for custom domains |
+| `KREVIORA_CUSTOM_DOMAIN_SSL_MANAGED` | Optional | Set `true` only when reverse-proxy TLS is active |
 
 ---
 
-## 9. Testing & Build Instructions
-
-### Running Backend Tests
-
-The test suite covers Authentication, Security Isolation, Evidence Processing, Fact Resolution, AI Generation, Editor Updates, and Public Slugs:
+## 7. Development, Build & Test Commands
 
 ```bash
-# Run the full automated test suite
-php artisan test
-```
-
-*Expected baseline:* **69 tests passed, 296 assertions, 0 failures** (100% pass rate).
-
-### Running TypeScript & Frontend Verification
-
-```bash
-# Run TypeScript compilation check
-npx tsc --noEmit
-
-# Run production Vite build
+# TypeScript check + Vite production build
 npm run build
+
+# PHPUnit feature & unit test suite
+php vendor/bin/phpunit
 ```
 
 ---
 
-## 10. Docker & Production Deployment (Render)
+## 8. Current Implementation Status
 
-The application is deployed on **Render** via a multi-stage Docker container managed by Supervisord.
-
-### Container Architecture
-
-- **Base Image:** Alpine Linux with PHP 8.3 (`php83-fpm`, `php83-pgsql`, `php83-mbstring`, `php83-xml`, `php83-curl`, etc.)
-- **Web Server:** Nginx configured for FastCGI proxying, HTTPS detection, and reverse-proxy header preservation.
-- **Process Manager:** Supervisord orchestrating Nginx and PHP-FPM simultaneously.
-- **Entrypoint:** `docker/entrypoint.sh` automatically runs database migrations (`php artisan migrate --force`), warms route/config caches, and launches Supervisord.
-
-### Health Check
-
-Render monitors container health via the Laravel `/up` endpoint:
-- **Health Check Path:** `/up`
-- Returns HTTP 200 when database, cache, and framework bootstrap are healthy.
-
----
-
-## 11. Security Considerations
-
-- **Strict Multi-User Isolation:** Every project query is constrained by `auth()->id()`. Cross-user access attempts return HTTP 403 / 404.
-- **SSRF Defenses:** External URL fetching inspects host IP resolutions against private RFC 1918 blocks, link-local addresses, and cloud metadata endpoints (`169.254.169.254`). Redirect chains are inspected manually.
-- **Secret Redaction:** `GeminiService` actively redacts API keys from log files and exception messages.
-- **Zero Client-Side Secret Exposure:** The Gemini API key is never exposed to the frontend or bundled into Vite assets.
-- **CSRF & Cookie Protection:** All state-changing endpoints are protected by Laravel's CSRF middleware with encrypted, `SameSite=Lax`, `Secure` session cookies.
+| Area | Status |
+| :--- | :--- |
+| Marketing Homepage & Split-Screen Auth | Implemented |
+| Customer Dashboard (`Screen 02`) | Implemented |
+| Project Creation & Source Upload (`Screen 03`) | Implemented |
+| Fact Review & Business Intelligence (`Screen 04`) | Implemented |
+| Real-World Intelligence & Validation (`Screen 05.1`) | Implemented |
+| AI Website Generation & Visual Editor (`Screen 05`) | Implemented |
+| Publishing, Snapshots, Multi-Page, Slugs & SEO (`Screen 06`) | Implemented |
+| Custom Domain DNS Verification Foundation | Implemented (requires external DNS/TLS proxy) |
+| Razorpay / Subscriptions / Billing | Planned (not implemented) |
+| OCR for Scanned Image-Only PDFs | Planned (not implemented) |
+| Persistent Cloud Object Storage (S3/R2) | Planned (not implemented) |
+| Public Contact Form Email Dispatch | Planned (not implemented) |
 
 ---
 
-## 12. Known Limitations & Honest Boundaries
+## 9. Known Limitations
 
-To maintain technical accuracy, the following boundaries and limitations are documented:
-
-1. **Optical Character Recognition (OCR):** OCR is not implemented. Scanned PDFs (pure images without selectable text) cannot be automatically parsed and require manual fact entry.
-2. **Ephemeral Storage on Render:** Render free-tier instances run an ephemeral filesystem. Uploaded evidence PDFs and images do not persist across redeployments unless backed by persistent S3-compatible cloud storage.
-3. **Anti-Bot Gated Websites:** External URL extraction respects public HTTP endpoints. Websites protected by Cloudflare Turnstile, CAPTCHAs, or authentication walls cannot be crawled automatically.
-4. **Email Delivery:** Production password resets and email verification require configuring production SMTP credentials in environment variables (`MAIL_*`).
-5. **Gemini API Limits:** AI features depend on Google AI Studio availability and rate limits. VerityWeb gracefully falls back to deterministic rule-based synthesis whenever the API is unavailable or unconfigured.
+- **Live Deployment**: Production hosting, domain DNS, wildcard subdomains, and reverse-proxy SSL termination are separate deployment milestones.
+- **File Formats**: Uploads currently support `PDF`, `JPG`, `JPEG`, `PNG`, and `WEBP`. `DOCX`, `XLSX`, and `CSV` ingestion are not implemented.
+- **OCR & Perceptual Deduplication**: Image-only scanned PDFs require OCR (not yet implemented), and duplicate image detection uses exact `SHA-256` hashes rather than perceptual hashing.
+- **Email Delivery**: Production email verification, password resets, and customer contact-form delivery require configuring SMTP credentials (`MAIL_*`).
 
 ---
 
-## 13. License
+## 10. Author
 
-Open-source software licensed under the [MIT License](LICENSE).
+- **Sujal Kadam** — [github.com/sujalkadam2906](https://github.com/sujalkadam2906)
+
+## License
+
+MIT License.

@@ -1,798 +1,755 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PageProps } from '@/types';
 import { Head, Link } from '@inertiajs/react';
-import BrandLogo, { BrandSymbol } from '@/Components/BrandLogo';
-import ThemeSwitcher from '@/Components/ThemeSwitcher';
-import Icon from '@/Components/Icon';
-import { WEBSITE_THEMES, WebsiteThemeId } from '@/types/theme';
+import LayeredHero from '@/Components/Marketing/LayeredHero';
+import ScrollStorySection from '@/Components/Marketing/ScrollStorySection';
+import ExamplesShowcase from '@/Components/Marketing/ExamplesShowcase';
+import ContactSection from '@/Components/Marketing/ContactSection';
+import {
+    useActiveSection,
+    useInView,
+    useScrolled,
+} from '@/Components/Marketing/motionHooks';
+import { PrimaryWebsiteThemeId, WEBSITE_THEMES } from '@/types/theme';
+
+const NAV_ITEMS = [
+    { id: 'how-it-works', label: 'How it works' },
+    { id: 'examples', label: 'Examples' },
+    { id: 'capabilities', label: 'Capabilities' },
+    { id: 'pricing', label: 'Pricing' },
+    { id: 'faq', label: 'FAQ' },
+    { id: 'contact', label: 'Contact' },
+];
+
+const THEME_ORDER: PrimaryWebsiteThemeId[] = [
+    'warm-classic',
+    'elegant-premium',
+    'bold-contemporary',
+    'editorial-botanical',
+    'industrial-precision',
+    'tech-clean',
+    'modern-minimal',
+];
+
+const FAQ_ITEMS = [
+    {
+        q: 'What happens if my uploaded documents have conflicting information?',
+        a: 'KREVIORA never guesses. During fact review, any conflicting prices, hours, or addresses are highlighted side by side with their source files so you can pick the accurate version before generating your website.',
+    },
+    {
+        q: 'Will KREVIORA overwrite the theme I pick for my business website?',
+        a: 'No. Once you customize your website theme in the editor, KREVIORA records your manual preference and preserves it across future content edits and regenerations.',
+    },
+    {
+        q: 'Which file formats are supported?',
+        a: 'You can upload PDFs, Word documents (DOCX), spreadsheets or menus (CSV/XLSX), images (JPG, PNG), or paste any public website URL.',
+    },
+    {
+        q: 'Are commercial pricing plans active right now?',
+        a: 'No. Commercial pricing, usage limits, and payment billing are still pending owner approval and are not active in this release.',
+    },
+];
+
+function RevealBlock({
+    children,
+    className = '',
+}: {
+    children: React.ReactNode;
+    className?: string;
+}) {
+    const ref = useRef<HTMLDivElement>(null);
+    const isVisible = useInView(ref);
+    return (
+        <div
+            ref={ref}
+            className={`kreviora-reveal ${isVisible ? 'is-visible' : ''} ${className}`}
+        >
+            {children}
+        </div>
+    );
+}
 
 export default function Welcome({ auth }: PageProps) {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-    const [activeThemePreview, setActiveThemePreview] = useState<WebsiteThemeId>('elegant-premium');
-    const [mockupViewport, setMockupViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+    const [selectedThemeId, setSelectedThemeId] = useState<PrimaryWebsiteThemeId>('warm-classic');
+    const [previewViewport, setPreviewViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+    const [visibleBlocks, setVisibleBlocks] = useState<{ story: boolean; offerings: boolean; gallery: boolean }>({
+        story: true,
+        offerings: true,
+        gallery: true,
+    });
+    const [openFaqIdx, setOpenFaqIdx] = useState<number>(0);
 
-    // Auto-detect mobile viewport for default mockup mode on small devices
+    const isScrolled = useScrolled(24);
+    const activeSection = useActiveSection(NAV_ITEMS.map((item) => item.id));
+
     useEffect(() => {
-        if (typeof window !== 'undefined' && window.innerWidth < 640) {
-            setMockupViewport('mobile');
-        }
-    }, []);
+        if (!mobileMenuOpen) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setMobileMenuOpen(false);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [mobileMenuOpen]);
 
-    const currentTheme = WEBSITE_THEMES[activeThemePreview] || WEBSITE_THEMES['elegant-premium'];
+    const startHref = auth.user ? route('projects.create') : route('register');
+    const signInHref = auth.user ? route('dashboard') : route('login');
+    const signInLabel = auth.user ? 'Dashboard' : 'Sign in';
+    const selectedTheme = WEBSITE_THEMES[selectedThemeId] || WEBSITE_THEMES['warm-classic'];
+
+    const toggleBlock = (key: 'story' | 'offerings' | 'gallery') => {
+        setVisibleBlocks((prev) => ({ ...prev, [key]: !prev[key] }));
+    };
+
+    const viewportWidthClass =
+        previewViewport === 'desktop'
+            ? 'w-full'
+            : previewViewport === 'tablet'
+              ? 'w-full max-w-[72%] mx-auto'
+              : 'w-full max-w-[48%] sm:max-w-[42%] mx-auto';
 
     return (
-        <div className="min-h-screen bg-app-bg text-app-primary flex flex-col font-sans transition-colors duration-200 antialiased selection:bg-blue-600 selection:text-white">
-            <Head title="VerityWeb — AI Website Engine Grounded in Verified Truth" />
+        <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface font-body antialiased selection:bg-teal/20 selection:text-deep-navy">
+            <Head title="KREVIORA — From Business Ideas to Digital Experiences" />
 
-            {/* TOP NAVIGATION BAR */}
-            <header className="sticky top-0 z-50 border-b border-app-border bg-app-surface/90 backdrop-blur-md">
-                <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-8 sm:py-3.5">
-                    {/* Brand Logo */}
-                    <Link href="/" className="flex items-center shrink-0" aria-label="VerityWeb Home">
-                        <BrandLogo variant="horizontal" iconClassName="h-8 w-8" textClassName="text-xl sm:text-2xl" />
+            {/* 1. Navigation with scroll-state transition & active Teal underline */}
+            <header
+                className={`sticky top-0 z-40 transition-all duration-200 ${
+                    isScrolled
+                        ? 'bg-white/92 backdrop-blur-md border-b border-light-outline-variant shadow-[0_10px_28px_-18px_rgba(15,23,42,0.18)]'
+                        : 'bg-light-surface border-b border-light-outline-variant/60'
+                }`}
+            >
+                <div
+                    className={`max-w-[1280px] mx-auto px-5 sm:px-md lg:px-3xl flex items-center justify-between gap-md lg:gap-xl transition-[height] duration-200 ${
+                        isScrolled ? 'h-[68px]' : 'h-[76px]'
+                    }`}
+                >
+                    <Link href="/" className="flex items-center shrink-0" aria-label="KREVIORA Home">
+                        <img
+                            src="/images/kreviora-logo.png"
+                            alt="KREVIORA"
+                            className="h-[26px] sm:h-[28px] w-auto object-contain"
+                        />
                     </Link>
 
-                    {/* Desktop Navigation Links */}
-                    <nav className="hidden md:flex items-center gap-7 text-xs font-semibold tracking-wide uppercase text-app-secondary">
-                        <a href="#how-it-works" className="hover:text-app-primary transition-colors">How It Works</a>
-                        <a href="#product-preview" className="hover:text-app-primary transition-colors">Studio Preview</a>
-                        <a href="#features" className="hover:text-app-primary transition-colors">Capabilities</a>
-                        <a href="#themes" className="hover:text-app-primary transition-colors">Design Themes</a>
+                    <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-7">
+                        {NAV_ITEMS.map((item) => {
+                            const isActive = activeSection === item.id;
+                            return (
+                                <a
+                                    key={item.id}
+                                    href={`#${item.id}`}
+                                    className={`relative py-2 font-label text-label-lg transition-colors duration-state-change ${
+                                        isActive
+                                            ? 'text-deep-navy font-semibold'
+                                            : 'text-light-on-surface-variant hover:text-deep-navy'
+                                    }`}
+                                >
+                                    {item.label}
+                                    <span
+                                        aria-hidden="true"
+                                        className={`absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-teal transition-transform duration-200 origin-left ${
+                                            isActive ? 'scale-x-100' : 'scale-x-0'
+                                        }`}
+                                    />
+                                </a>
+                            );
+                        })}
                     </nav>
 
-                    {/* Actions & Theme Switcher */}
-                    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                        <ThemeSwitcher />
-
-                        <div className="hidden sm:flex items-center gap-2">
-                            {auth.user ? (
-                                <Link
-                                    href={route('dashboard')}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-app-accent px-4 text-xs font-bold text-app-accent-text shadow-sm transition-all hover:bg-app-accent-hover hover:shadow"
-                                >
-                                    <span>Dashboard</span>
-                                    <span>→</span>
-                                </Link>
-                            ) : (
-                                <>
-                                    <Link
-                                        href={route('login')}
-                                        className="inline-flex h-9 items-center rounded-lg px-3.5 text-xs font-semibold text-app-secondary hover:text-app-primary transition-colors"
-                                    >
-                                        Sign In
-                                    </Link>
-                                    <Link
-                                        href={route('register')}
-                                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-app-accent px-4 text-xs font-bold text-app-accent-text shadow-sm transition-all hover:bg-app-accent-hover hover:shadow"
-                                    >
-                                        <span>Get Started</span>
-                                        <span className="text-[10px]">↗</span>
-                                    </Link>
-                                </>
-                            )}
-                        </div>
-
-                        {/* Mobile Hamburger Toggle */}
+                    <div className="flex items-center gap-sm lg:gap-md shrink-0">
+                        <Link
+                            href={signInHref}
+                            className="hidden sm:inline-flex items-center justify-center px-md py-sm min-h-[40px] rounded-md text-deep-navy hover:bg-light-surface-container-low transition-colors duration-state-change"
+                        >
+                            <span className="font-label text-label-lg font-medium">{signInLabel}</span>
+                        </Link>
+                        <Link
+                            href={startHref}
+                            className="inline-flex items-center justify-center gap-sm px-md lg:px-lg py-sm min-h-[40px] rounded-md bg-deep-navy text-white hover:bg-deep-navy/90 hover:-translate-y-[1px] transition-all duration-state-change shadow-sm"
+                        >
+                            <span className="font-label text-label-lg font-medium">Create website</span>
+                        </Link>
                         <button
                             type="button"
-                            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                            className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg border border-app-border bg-app-surface text-app-secondary hover:text-app-primary"
+                            onClick={() => setMobileMenuOpen((open) => !open)}
+                            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-md border border-light-outline-variant text-deep-navy hover:bg-light-surface-container-low transition-colors"
                             aria-label="Toggle navigation menu"
+                            aria-expanded={mobileMenuOpen}
                         >
-                            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                {mobileMenuOpen ? (
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                ) : (
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                                )}
-                            </svg>
+                            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                                {mobileMenuOpen ? 'close' : 'menu'}
+                            </span>
                         </button>
                     </div>
                 </div>
 
-                {/* Mobile Dropdown Menu */}
-                {mobileMenuOpen && (
-                    <div className="md:hidden border-t border-app-border bg-app-surface px-5 py-4 space-y-3 shadow-lg animate-in fade-in duration-150">
-                        <nav className="flex flex-col gap-2.5 text-sm font-medium text-app-secondary">
-                            <a
-                                href="#how-it-works"
-                                onClick={() => setMobileMenuOpen(false)}
-                                className="py-1 hover:text-app-primary"
-                            >
-                                How It Works
-                            </a>
-                            <a
-                                href="#product-preview"
-                                onClick={() => setMobileMenuOpen(false)}
-                                className="py-1 hover:text-app-primary"
-                            >
-                                Studio Preview
-                            </a>
-                            <a
-                                href="#features"
-                                onClick={() => setMobileMenuOpen(false)}
-                                className="py-1 hover:text-app-primary"
-                            >
-                                Capabilities
-                            </a>
-                            <a
-                                href="#themes"
-                                onClick={() => setMobileMenuOpen(false)}
-                                className="py-1 hover:text-app-primary"
-                            >
-                                Design Themes
-                            </a>
-                        </nav>
-                        <div className="pt-3 border-t border-app-border flex flex-col gap-2">
-                            {auth.user ? (
-                                <Link
-                                    href={route('dashboard')}
-                                    className="flex h-10 items-center justify-center rounded-lg bg-app-accent text-xs font-bold text-app-accent-text shadow-sm"
+                {/* Animated Mobile Navigation Drawer */}
+                <div className="lg:hidden kreviora-accordion-panel" data-open={mobileMenuOpen}>
+                    <div className="kreviora-accordion-inner">
+                        <div className="border-t border-light-outline-variant bg-light-surface px-5 sm:px-md py-md flex flex-col gap-xs">
+                            {NAV_ITEMS.map((item) => (
+                                <a
+                                    key={item.id}
+                                    href={`#${item.id}`}
+                                    onClick={() => setMobileMenuOpen(false)}
+                                    className="py-2 font-label text-label-lg text-light-on-surface-variant hover:text-deep-navy"
                                 >
-                                    Go to Dashboard →
+                                    {item.label}
+                                </a>
+                            ))}
+                            <div className="pt-sm mt-xs border-t border-light-outline-variant flex items-center gap-sm">
+                                <Link
+                                    href={signInHref}
+                                    className="flex-1 inline-flex items-center justify-center px-md py-sm min-h-[42px] rounded-md border border-light-outline-variant font-label text-label-lg font-medium text-deep-navy"
+                                >
+                                    {signInLabel}
                                 </Link>
-                            ) : (
-                                <>
-                                    <Link
-                                        href={route('login')}
-                                        className="flex h-10 items-center justify-center rounded-lg border border-app-border bg-app-elevated text-xs font-semibold text-app-primary"
-                                    >
-                                        Sign In
-                                    </Link>
-                                    <Link
-                                        href={route('register')}
-                                        className="flex h-10 items-center justify-center rounded-lg bg-app-accent text-xs font-bold text-app-accent-text shadow-sm"
-                                    >
-                                        Get Started Free
-                                    </Link>
-                                </>
-                            )}
+                            </div>
                         </div>
                     </div>
-                )}
+                </div>
             </header>
 
-            {/* HERO SECTION */}
-            <main className="flex-1">
-                <section className="relative overflow-hidden px-4 pt-14 pb-16 sm:px-8 sm:pt-20 sm:pb-24">
-                    {/* Background Subtle Gradient Glow */}
-                    <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 h-96 w-full max-w-4xl bg-gradient-to-b from-blue-500/10 via-indigo-500/5 to-transparent blur-3xl -z-10" />
+            <main id="top" className="flex-1">
+                {/* 2. Layered Interactive Hero */}
+                <LayeredHero startHref={startHref} />
 
-                    <div className="mx-auto max-w-4xl text-center space-y-6">
-                        {/* Status / Category Pill */}
-                        <div className="inline-flex items-center gap-2 rounded-full border border-app-border bg-app-surface px-4 py-1.5 text-xs font-semibold text-app-secondary shadow-sm">
-                            <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                            <span>Engine 2.0 · Ground-Truth AI Website Engine</span>
-                        </div>
-
-                        {/* Main Headline */}
-                        <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-app-primary leading-[1.15]">
-                            From business documents to a{' '}
-                            <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500 dark:from-blue-400 dark:via-indigo-300 dark:to-sky-400">
-                                live, verified website
-                            </span>
-                        </h1>
-
-                        {/* Subheadline */}
-                        <p className="mx-auto max-w-2xl text-base sm:text-lg leading-relaxed text-app-secondary">
-                            VerityWeb ingests your real PDFs, brochures, and notes, extracts authentic embedded imagery,
-                            strictly prevents AI hallucinations, and generates complete, design-token-driven business websites.
-                        </p>
-
-                        {/* Primary Call-to-Actions */}
-                        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                            <Link
-                                href={auth.user ? route('projects.create') : route('register')}
-                                className="w-full sm:w-auto inline-flex min-h-12 items-center justify-center gap-2.5 rounded-xl bg-app-accent px-8 text-sm font-bold text-app-accent-text shadow-lg shadow-blue-500/10 transition-all hover:bg-app-accent-hover hover:scale-[1.01]"
-                            >
-                                <BrandSymbol className="h-5 w-5" themeMode="dark" />
-                                <span>Create Verified Website</span>
-                            </Link>
-
-                            <a
-                                href="#product-preview"
-                                className="w-full sm:w-auto inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-app-border bg-app-surface px-6 text-sm font-semibold text-app-primary shadow-sm transition hover:bg-app-elevated"
-                            >
-                                <span>Explore Studio Editor</span>
-                                <span>↓</span>
-                            </a>
-                        </div>
-
-                        {/* Value Pillars Badges */}
-                        <div className="pt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-app-muted">
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-emerald-500 font-bold">✓</span>
-                                <span>PDF Raster Image Extraction</span>
+                {/* 3. Value Proposition Strip */}
+                <section className="bg-light-surface-container-low border-b border-light-outline-variant">
+                    <div className="max-w-[1280px] mx-auto px-5 sm:px-md lg:px-3xl py-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                        {[
+                            { icon: 'fact_check', title: 'Verified business facts', copy: 'Grounded directly in your uploaded files and URLs.' },
+                            { icon: 'auto_awesome_mosaic', title: 'Creative Blueprints', copy: 'Hero, offerings, story, and gallery match your niche.' },
+                            { icon: 'palette', title: '7 independent themes', copy: 'Owner choices persist across edits and regenerations.' },
+                            { icon: 'devices', title: 'Responsive & isolated', copy: 'Customer sites stay fully isolated from app styling.' },
+                        ].map((item) => (
+                            <div key={item.title} className="group flex items-start gap-3">
+                                <span className="w-9 h-9 rounded-md bg-white border border-light-outline-variant flex items-center justify-center text-teal-ink shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5">
+                                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">{item.icon}</span>
+                                </span>
+                                <div>
+                                    <p className="font-title text-[15px] font-semibold text-deep-navy">{item.title}</p>
+                                    <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5">{item.copy}</p>
+                                </div>
                             </div>
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-emerald-500 font-bold">✓</span>
-                                <span>Zero Invented Claims</span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-emerald-500 font-bold">✓</span>
-                                <span>4 Design Token Themes</span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-emerald-500 font-bold">✓</span>
-                                <span>One-Click Live Publishing</span>
-                            </div>
-                        </div>
+                        ))}
                     </div>
+                </section>
 
-                    {/* PRODUCT PREVIEW CENTERPIECE */}
-                    <div id="product-preview" className="mx-auto mt-12 max-w-6xl scroll-mt-20">
-                        {/* Interactive Viewport & Theme Controls Bar */}
-                        <div className="mb-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-                            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
-                                <span className="font-semibold text-app-primary text-xs shrink-0">Design Theme:</span>
-                                <div className="inline-flex flex-wrap rounded-lg border border-app-border bg-app-surface p-1 gap-1">
-                                    {(['elegant-premium', 'bold-contemporary', 'warm-classic', 'modern-minimal'] as WebsiteThemeId[]).map((tId) => (
-                                        <button
-                                            key={tId}
-                                            type="button"
-                                            onClick={() => setActiveThemePreview(tId)}
-                                            className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-                                                activeThemePreview === tId
-                                                    ? 'bg-app-accent text-app-accent-text shadow-sm'
-                                                    : 'text-app-secondary hover:text-app-primary'
-                                            }`}
-                                        >
-                                            {WEBSITE_THEMES[tId].name}
-                                        </button>
-                                    ))}
+                {/* 4. Pinned Scrubbed 5-Stage Scroll Story */}
+                <ScrollStorySection />
+
+                {/* 5. Filterable Examples Gallery with Lightbox */}
+                <ExamplesShowcase />
+
+                {/* 6. Interactive Micro-UI Capabilities */}
+                <section id="capabilities" className="scroll-mt-20 bg-light-surface-dim border-b border-light-outline-variant">
+                    <RevealBlock className="max-w-[1280px] mx-auto px-5 sm:px-md lg:px-3xl py-16 sm:py-2xl lg:py-4xl grid grid-cols-1 lg:grid-cols-12 gap-xl lg:gap-2xl items-start">
+                        <div className="lg:col-span-5 flex flex-col gap-md lg:sticky lg:top-[108px]">
+                            <span className="font-label text-label-md font-medium text-teal-ink">Built for accuracy</span>
+                            <h2 className="font-display text-display-md-mobile lg:text-display-md font-bold text-deep-navy text-balance">
+                                Fact-first website creation, never guesswork.
+                            </h2>
+                            <p className="font-body text-body-md text-light-on-surface-variant max-w-[44ch] text-pretty">
+                                Small businesses and agencies need websites that reflect real offerings, real locations, and real details. Every capability protects factual integrity and design coherence.
+                            </p>
+                        </div>
+
+                        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-6 items-stretch">
+                            {/* Tile 1: Source-linked extraction */}
+                            <article className="kreviora-card-accent group bg-light-surface border border-light-outline-variant rounded-lg p-6 flex flex-col gap-4 overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_36px_-18px_rgba(15,23,42,0.16)]">
+                                <div className="rounded-md border border-light-outline-variant bg-light-surface-container-low p-3 space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-mono text-[10px] text-teal-ink">brochure.pdf · p.2</span>
+                                        <span className="w-2 h-2 rounded-full bg-teal" aria-hidden="true" />
+                                    </div>
+                                    <div className="h-2 w-4/5 rounded-sm bg-teal/30 transition-all duration-300 group-hover:w-full group-hover:bg-teal/45" />
+                                    <div className="h-2 w-3/5 rounded-sm bg-deep-navy/15" />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <h3 className="font-title text-title-lg font-semibold text-deep-navy">Source-linked extraction</h3>
+                                    <p className="font-body text-body-sm text-light-on-surface-variant">Every extracted claim stays tied to its uploaded file or URL so you can verify details before generation.</p>
+                                </div>
+                            </article>
+
+                            {/* Tile 2: Conflict & fact guard */}
+                            <article className="kreviora-card-accent group bg-light-surface border border-light-outline-variant rounded-lg p-6 flex flex-col gap-4 overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_36px_-18px_rgba(15,23,42,0.16)]">
+                                <div className="rounded-md border border-light-outline-variant bg-light-surface-container-low p-3 space-y-1.5">
+                                    <div className="flex items-center justify-between px-2 py-1 rounded bg-white border border-light-outline-variant text-[10px]">
+                                        <span className="font-mono text-light-on-surface-variant line-through">Unverified claim</span>
+                                        <span className="font-mono text-error">blocked</span>
+                                    </div>
+                                    <div className="flex items-center justify-between px-2 py-1 rounded bg-teal-tint border border-teal/35 text-[10px] transition-transform duration-300 group-hover:translate-x-0.5">
+                                        <span className="font-mono text-deep-navy font-medium">Confirmed source</span>
+                                        <span className="font-mono text-teal-ink font-semibold">kept</span>
+                                    </div>
+                                </div>
+                                <div className="space-y-1.5">
+                                    <h3 className="font-title text-title-lg font-semibold text-deep-navy">Conflict &amp; fact guard</h3>
+                                    <p className="font-body text-body-sm text-light-on-surface-variant">Disagreements across source files are surfaced side by side, and built-in checks help block unverified claims.</p>
+                                </div>
+                            </article>
+
+                            {/* Tile 3: Composable layouts */}
+                            <article className="kreviora-card-accent group bg-light-surface border border-light-outline-variant rounded-lg p-6 flex flex-col gap-4 overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_36px_-18px_rgba(15,23,42,0.16)]">
+                                <div className="rounded-md border border-light-outline-variant bg-light-surface-container-low p-3 grid grid-cols-3 gap-1.5">
+                                    <div className="col-span-2 h-8 rounded-sm bg-deep-navy/85 transition-transform duration-300 group-hover:translate-x-0.5" />
+                                    <div className="h-8 rounded-sm bg-teal/35 transition-transform duration-300 group-hover:-translate-y-0.5" />
+                                    <div className="h-6 rounded-sm bg-white border border-light-outline-variant" />
+                                    <div className="h-6 rounded-sm bg-white border border-light-outline-variant" />
+                                    <div className="h-6 rounded-sm bg-white border border-light-outline-variant" />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <h3 className="font-title text-title-lg font-semibold text-deep-navy">Composable layouts</h3>
+                                    <p className="font-body text-body-sm text-light-on-surface-variant">Five hero structures, four offerings layouts, three story styles, and three gallery formats adapt to each business.</p>
+                                </div>
+                            </article>
+
+                            {/* Tile 4: Theme isolation */}
+                            <article className="kreviora-card-accent group bg-light-surface border border-light-outline-variant rounded-lg p-6 flex flex-col gap-4 overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_36px_-18px_rgba(15,23,42,0.16)]">
+                                <div className="rounded-md border border-dashed border-deep-navy/30 bg-white p-2.5">
+                                    <div className="rounded border border-teal/40 bg-teal-tint/60 p-2.5 flex items-center justify-between transition-transform duration-300 group-hover:scale-[1.02]">
+                                        <span className="font-mono text-[10px] text-teal-ink font-medium">.public-site-root</span>
+                                        <span className="material-symbols-outlined text-[15px] text-teal-ink" aria-hidden="true">shield</span>
+                                    </div>
+                                </div>
+                                <div className="space-y-1.5">
+                                    <h3 className="font-title text-title-lg font-semibold text-deep-navy">Theme isolation</h3>
+                                    <p className="font-body text-body-sm text-light-on-surface-variant">Published websites render inside an isolated styling root with typography and palettes independent of KREVIORA.</p>
+                                </div>
+                            </article>
+                        </div>
+                    </RevealBlock>
+                </section>
+
+                {/* 7. Interactive Customisation & Editing Studio */}
+                <section className="bg-light-surface border-b border-light-outline-variant">
+                    <RevealBlock className="max-w-[1280px] mx-auto px-5 sm:px-md lg:px-3xl py-16 sm:py-2xl lg:py-4xl grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+                        <div className="lg:col-span-5 space-y-6">
+                            <div className="space-y-3">
+                                <span className="font-label text-label-md font-medium text-teal-ink">Full owner control</span>
+                                <h2 className="font-display text-display-md-mobile lg:text-display-md font-bold text-deep-navy text-balance">
+                                    AI proposes the direction. You own the final look.
+                                </h2>
+                                <p className="font-body text-body-md text-light-on-surface-variant leading-relaxed text-pretty">
+                                    Switch themes, toggle sections, and inspect desktop, tablet, and mobile layouts live. Once you customize your theme, future regenerations preserve your choices.
+                                </p>
+                            </div>
+
+                            {/* 7 Theme Selector Tabs */}
+                            <div className="space-y-2">
+                                <p className="font-mono text-[11px] uppercase tracking-wider text-light-on-surface-variant">
+                                    Customer website theme
+                                </p>
+                                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Customer website themes">
+                                    {THEME_ORDER.map((themeId) => {
+                                        const t = WEBSITE_THEMES[themeId];
+                                        const isSelected = themeId === selectedThemeId;
+                                        return (
+                                            <button
+                                                key={themeId}
+                                                type="button"
+                                                role="tab"
+                                                aria-selected={isSelected}
+                                                onClick={() => setSelectedThemeId(themeId)}
+                                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border font-mono text-[11px] transition-all duration-200 ${
+                                                    isSelected
+                                                        ? 'border-deep-navy bg-deep-navy text-white shadow-sm'
+                                                        : 'border-light-outline-variant bg-light-surface-container-low text-deep-navy hover:border-deep-navy/40'
+                                                }`}
+                                            >
+                                                <span
+                                                    className="w-2.5 h-2.5 rounded-full border border-black/15 shrink-0"
+                                                    style={{ backgroundColor: t.accentPrimary }}
+                                                    aria-hidden="true"
+                                                />
+                                                {themeId}
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-2 self-end sm:self-auto">
-                                <span className="text-app-muted font-mono hidden sm:inline">Mockup Viewport:</span>
-                                <div className="inline-flex rounded-lg border border-app-border bg-app-surface p-1 gap-1">
-                                    {(['desktop', 'tablet', 'mobile'] as const).map((mode) => (
-                                        <button
-                                            key={mode}
-                                            type="button"
-                                            onClick={() => setMockupViewport(mode)}
-                                            className={`px-2.5 py-1 rounded capitalize text-xs font-medium transition ${
-                                                mockupViewport === mode
-                                                    ? 'bg-app-elevated font-bold text-app-primary border border-app-border shadow-sm'
-                                                    : 'text-app-secondary hover:text-app-primary'
-                                            }`}
-                                        >
-                                            {mode === 'desktop' ? '🖥️ Desktop' : mode === 'tablet' ? '📱 Tablet' : '📲 Mobile'}
-                                        </button>
-                                    ))}
+                            {/* Interactive Section Toggle Controls */}
+                            <div className="space-y-2 pt-1">
+                                <p className="font-mono text-[11px] uppercase tracking-wider text-light-on-surface-variant">
+                                    Toggle preview sections
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    {(['story', 'offerings', 'gallery'] as const).map((key) => {
+                                        const on = visibleBlocks[key];
+                                        return (
+                                            <button
+                                                key={key}
+                                                type="button"
+                                                onClick={() => toggleBlock(key)}
+                                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border font-label text-[12px] font-medium capitalize transition-colors ${
+                                                    on
+                                                        ? 'bg-teal-tint border-teal/40 text-teal-ink'
+                                                        : 'bg-white border-light-outline-variant text-light-on-surface-variant'
+                                                }`}
+                                            >
+                                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                                    {on ? 'visibility' : 'visibility_off'}
+                                                </span>
+                                                {key}
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             </div>
                         </div>
 
-                        {/* Studio Frame Card */}
-                        <div className="rounded-2xl border border-app-border bg-app-surface shadow-2xl overflow-hidden ring-1 ring-black/5 dark:ring-white/5">
-                            {/* Browser Header Bar */}
-                            <div className="flex h-11 items-center justify-between border-b border-app-border bg-app-elevated px-4 text-xs">
-                                <div className="flex items-center gap-2">
-                                    <div className="flex gap-1.5">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-red-400/80" />
-                                        <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" />
-                                        <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
-                                    </div>
-                                    <span className="hidden sm:inline font-mono text-[11px] text-app-muted ml-2">
-                                        VerityWeb Studio Engine 2.0 · Illustrative Preview
-                                    </span>
-                                </div>
-
-                                <div className="flex items-center gap-2 rounded-md border border-app-border bg-app-surface px-3 py-1 font-mono text-[11px] text-app-secondary truncate max-w-[200px] sm:max-w-md">
-                                    <span className="text-emerald-500 font-bold">🔒</span>
-                                    <span className="truncate">https://verityweb.onrender.com/sites/hotel-impression</span>
-                                </div>
-
-                                <div className="flex items-center gap-2 text-[10px] font-mono text-app-secondary font-semibold">
-                                    <span className="hidden sm:inline text-app-muted">ILLUSTRATIVE DEMO</span>
-                                    <span className="rounded bg-app-elevated px-1.5 py-0.5 border border-app-border text-app-accent font-bold">
-                                        SAMPLE
-                                    </span>
-                                </div>
-                            </div>
-
-                            {/* Studio Workspace Simulation */}
-                            <div className="flex flex-col lg:flex-row min-h-[460px] bg-app-bg/50">
-                                {/* Left Mockup Sidebar: Extracted Evidence & Media */}
-                                <div className="w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-app-border bg-app-surface p-4 space-y-4 text-xs">
-                                    <div className="flex items-center justify-between pb-2 border-b border-app-border">
-                                        <span className="font-bold text-app-primary uppercase tracking-wider text-[10px]">
-                                            Source Evidence & Media
+                        {/* Right Live Morphing Studio Specimen Frame */}
+                        <div className="lg:col-span-7">
+                            <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-4 sm:p-6 space-y-4 shadow-[0_24px_56px_-24px_rgba(15,23,42,0.16)]">
+                                {/* Top Toolbar */}
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2">
+                                        <span className="font-title text-[15px] font-semibold text-deep-navy">
+                                            {selectedTheme.name}
                                         </span>
-                                        <span className="rounded bg-app-elevated px-1.5 py-0.5 font-mono text-[10px] text-app-secondary">
-                                            2 Sources
+                                        <span className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded bg-white border border-light-outline-variant text-teal-ink">
+                                            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">lock</span>
+                                            user_customized
                                         </span>
                                     </div>
 
-                                    {/* Document item */}
-                                    <div className="p-2.5 rounded-lg border border-app-border bg-app-elevated space-y-1.5">
-                                        <div className="flex items-center justify-between font-semibold text-app-primary">
-                                            <span className="truncate">Sample_Hotel_Brochure.pdf</span>
-                                            <span className="text-[10px] text-emerald-500 font-mono">Sample Source</span>
-                                        </div>
-                                        <p className="text-[11px] text-app-muted">14 verified facts · 4 raster images recovered</p>
-                                    </div>
-
-                                    {/* Extracted Images Strip */}
-                                    <div className="space-y-1.5">
-                                        <span className="text-[10px] font-semibold text-app-secondary uppercase tracking-wider">
-                                            Extracted Photo Assets (4)
-                                        </span>
-                                        <div className="grid grid-cols-2 gap-1.5">
-                                            <div className="relative h-16 rounded overflow-hidden border border-app-border bg-slate-900 group">
-                                                <div className="h-full w-full bg-gradient-to-br from-amber-700/60 to-slate-800 flex items-center justify-center text-[10px] text-amber-200 font-semibold p-1 text-center">
-                                                    Deluxe Room
-                                                </div>
-                                                <span className="absolute bottom-1 right-1 text-[8px] bg-black/70 text-white px-1 rounded">Hero</span>
-                                            </div>
-                                            <div className="relative h-16 rounded overflow-hidden border border-app-border bg-slate-900">
-                                                <div className="h-full w-full bg-gradient-to-br from-slate-700 to-indigo-900 flex items-center justify-center text-[10px] text-slate-200 font-semibold p-1 text-center">
-                                                    Lobby Lounge
-                                                </div>
-                                                <span className="absolute bottom-1 right-1 text-[8px] bg-black/70 text-white px-1 rounded">Gallery</span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Verified Facts Summary */}
-                                    <div className="space-y-1 pt-1">
-                                        <span className="text-[10px] font-semibold text-app-secondary uppercase tracking-wider">
-                                            Confirmed Fact Integrity
-                                        </span>
-                                        <div className="space-y-1 font-mono text-[10px] text-app-secondary">
-                                            <div className="flex items-center justify-between">
-                                                <span>Check-In Time:</span>
-                                                <span className="font-bold text-app-primary">12:00 PM</span>
-                                            </div>
-                                            <div className="flex items-center justify-between">
-                                                <span>Contact Phone:</span>
-                                                <span className="font-bold text-app-primary">+91 94220 01122</span>
-                                            </div>
-                                            <div className="flex items-center justify-between">
-                                                <span>Inventory Hallucination:</span>
-                                                <span className="text-emerald-500 font-bold">0 detected</span>
-                                            </div>
-                                        </div>
+                                    <div className="inline-flex p-0.5 rounded-md border border-light-outline-variant bg-white">
+                                        {(['desktop', 'tablet', 'mobile'] as const).map((mode) => (
+                                            <button
+                                                key={mode}
+                                                type="button"
+                                                onClick={() => setPreviewViewport(mode)}
+                                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-mono text-[10px] capitalize transition-colors ${
+                                                    previewViewport === mode
+                                                        ? 'bg-deep-navy text-white'
+                                                        : 'text-light-on-surface-variant hover:text-deep-navy'
+                                                }`}
+                                            >
+                                                {mode}
+                                            </button>
+                                        ))}
                                     </div>
                                 </div>
 
-                                {/* Right Mockup Main Canvas: Generated Website Live Rendering */}
-                                <div className="flex-1 p-4 sm:p-6 flex items-center justify-center overflow-x-hidden bg-slate-950/20">
+                                {/* Morphing Isolated Preview Container */}
+                                <div className="bg-slate-200/45 rounded-lg p-3 sm:p-4 border border-light-outline-variant overflow-hidden">
                                     <div
-                                        className={`public-site-root w-full transition-colors duration-150 rounded-xl overflow-hidden shadow-lg border border-black/10 dark:border-white/10 ${
-                                            mockupViewport === 'mobile'
-                                                ? 'max-w-[390px] rounded-[28px] border-4 border-slate-700'
-                                                : mockupViewport === 'tablet'
-                                                ? 'max-w-[680px]'
-                                                : 'max-w-3xl'
-                                        }`}
+                                        className={`public-site-root border p-5 sm:p-6 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${viewportWidthClass} ${selectedTheme.radiusCard}`}
                                         style={{
-                                            backgroundColor: currentTheme.bgCanvas,
-                                            color: currentTheme.textPrimary,
-                                            fontFamily: currentTheme.fontBody,
+                                            backgroundColor: selectedTheme.bgCanvas,
+                                            borderColor: selectedTheme.borderSubtle,
+                                            color: selectedTheme.textPrimary,
+                                            fontFamily: selectedTheme.fontBody,
                                         }}
                                     >
-                                        {/* Mockup Website Nav */}
-                                        <div
-                                            className="flex items-center justify-between px-5 py-3 border-b"
-                                            style={{
-                                                backgroundColor: currentTheme.bgSurface,
-                                                borderColor: currentTheme.borderSubtle,
-                                            }}
-                                        >
-                                            <div className="flex items-center gap-2">
+                                        <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b" style={{ borderColor: selectedTheme.borderSubtle }}>
+                                            <span className="text-[12px] font-semibold truncate" style={{ fontFamily: selectedTheme.fontHeading }}>
+                                                {selectedTheme.name}
+                                            </span>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                <span className="w-3.5 h-3.5 rounded-full border border-black/15" style={{ backgroundColor: selectedTheme.bgCanvas }} />
+                                                <span className="w-3.5 h-3.5 rounded-full border border-black/15" style={{ backgroundColor: selectedTheme.bgSurface }} />
+                                                <span className="w-3.5 h-3.5 rounded-full border border-black/15" style={{ backgroundColor: selectedTheme.accentPrimary }} />
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-2.5">
+                                            <span
+                                                className="inline-block px-2 py-0.5 text-[10px] rounded-full border"
+                                                style={{
+                                                    backgroundColor: selectedTheme.accentSoft,
+                                                    borderColor: selectedTheme.borderAccent,
+                                                    color: selectedTheme.accentPrimary,
+                                                }}
+                                            >
+                                                {selectedTheme.tagline}
+                                            </span>
+                                            <h3
+                                                className="text-xl sm:text-[24px] leading-tight font-bold"
+                                                style={{ fontFamily: selectedTheme.fontHeading, color: selectedTheme.textPrimary }}
+                                            >
+                                                Independent palette &amp; typography.
+                                            </h3>
+                                            <div className="pt-1 flex flex-wrap gap-2">
                                                 <span
-                                                    className="font-bold tracking-tight text-sm sm:text-base"
-                                                    style={{ fontFamily: currentTheme.fontHeading }}
+                                                    className={`inline-flex items-center px-3.5 py-1.5 text-[12px] font-semibold ${selectedTheme.radiusButton}`}
+                                                    style={{ backgroundColor: selectedTheme.accentPrimary, color: selectedTheme.accentText }}
                                                 >
-                                                    Hotel Impression
+                                                    Primary CTA
                                                 </span>
                                                 <span
-                                                    className="text-[9px] px-1.5 py-0.5 rounded uppercase font-semibold"
+                                                    className={`inline-flex items-center px-3.5 py-1.5 text-[12px] font-medium border ${selectedTheme.radiusButton}`}
                                                     style={{
-                                                        backgroundColor: currentTheme.accentSoft,
-                                                        color: currentTheme.accentPrimary,
+                                                        backgroundColor: selectedTheme.bgSurface,
+                                                        borderColor: selectedTheme.borderAccent,
+                                                        color: selectedTheme.textPrimary,
                                                     }}
                                                 >
-                                                    Lodging Deluxe
+                                                    Secondary
                                                 </span>
                                             </div>
+                                        </div>
 
-                                            {mockupViewport === 'mobile' ? (
-                                                <div className="text-xs p-1 rounded border" style={{ borderColor: currentTheme.borderSubtle }}>
-                                                    ☰
+                                        {/* Dynamic Toggled Section Skeletons */}
+                                        <div className="mt-4 pt-3 border-t space-y-2" style={{ borderColor: selectedTheme.borderSubtle }}>
+                                            {visibleBlocks.story && (
+                                                <div className="p-2.5 rounded border text-[11px] flex items-center justify-between" style={{ backgroundColor: selectedTheme.bgAlt, borderColor: selectedTheme.borderSubtle }}>
+                                                    <span className="font-medium">Story &amp; Heritage</span>
+                                                    <span className="opacity-65 font-mono text-[10px]">visible</span>
                                                 </div>
-                                            ) : (
-                                                <>
-                                                    <div className="hidden sm:flex items-center gap-3 sm:gap-4 text-xs font-medium" style={{ color: currentTheme.textSecondary }}>
-                                                        <span>Accommodations</span>
-                                                        <span>Story</span>
-                                                        <span>Location</span>
-                                                        <span
-                                                            className="px-2.5 py-1 text-xs font-semibold rounded-full shrink-0"
-                                                            style={{
-                                                                backgroundColor: currentTheme.accentPrimary,
-                                                                color: currentTheme.accentText,
-                                                            }}
-                                                        >
-                                                            Book Stay
-                                                        </span>
-                                                    </div>
-                                                    <div className="sm:hidden text-xs p-1 rounded border" style={{ borderColor: currentTheme.borderSubtle }}>
-                                                        ☰
-                                                    </div>
-                                                </>
+                                            )}
+                                            {visibleBlocks.offerings && (
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <div className="p-2 rounded border text-[10px] font-medium" style={{ backgroundColor: selectedTheme.bgSurface, borderColor: selectedTheme.borderSubtle }}>Offering 01</div>
+                                                    <div className="p-2 rounded border text-[10px] font-medium" style={{ backgroundColor: selectedTheme.bgSurface, borderColor: selectedTheme.borderSubtle }}>Offering 02</div>
+                                                </div>
+                                            )}
+                                            {visibleBlocks.gallery && (
+                                                <div className="grid grid-cols-3 gap-1.5">
+                                                    <div className="h-6 rounded-sm border" style={{ backgroundColor: selectedTheme.accentSoft, borderColor: selectedTheme.borderAccent }} />
+                                                    <div className="h-6 rounded-sm border" style={{ backgroundColor: selectedTheme.bgAlt, borderColor: selectedTheme.borderSubtle }} />
+                                                    <div className="h-6 rounded-sm border" style={{ backgroundColor: selectedTheme.accentSoft, borderColor: selectedTheme.borderAccent }} />
+                                                </div>
+                                            )}
+                                            {!visibleBlocks.story && !visibleBlocks.offerings && !visibleBlocks.gallery && (
+                                                <p className="text-[11px] opacity-65 text-center py-2">All optional sections hidden.</p>
                                             )}
                                         </div>
+                                    </div>
+                                </div>
 
-                                        {/* Mockup Hero Section */}
-                                        <div className="p-6 sm:p-8 space-y-4">
-                                            <div className="space-y-2">
-                                                <span
-                                                    className="inline-block text-[10px] font-bold tracking-widest uppercase px-2 py-0.5 rounded"
-                                                    style={{
-                                                        backgroundColor: currentTheme.accentSoft,
-                                                        color: currentTheme.accentPrimary,
-                                                    }}
-                                                >
-                                                    Verified Heritage Lodging
-                                                </span>
-                                                <h2
-                                                    className="text-2xl sm:text-3xl font-bold leading-tight"
-                                                    style={{ fontFamily: currentTheme.fontHeading }}
-                                                >
-                                                    Refined Hospitality Grounded in Authentic Service
-                                                </h2>
-                                                <p
-                                                    className="text-xs sm:text-sm leading-relaxed max-w-xl"
-                                                    style={{ color: currentTheme.textSecondary }}
-                                                >
-                                                    Experience comfortable air-conditioned executive suites and attentive concierge care situated in the city center.
-                                                </p>
-                                            </div>
-
-                                            {/* Mockup Hero CTAs */}
-                                            <div className="flex items-center gap-3 pt-1">
-                                                <button
-                                                    type="button"
-                                                    className="px-4 py-2 text-xs font-bold rounded-lg shadow-sm"
-                                                    style={{
-                                                        backgroundColor: currentTheme.accentPrimary,
-                                                        color: currentTheme.accentText,
-                                                    }}
-                                                >
-                                                    View Accommodations →
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="px-3.5 py-2 text-xs font-semibold rounded-lg border"
-                                                    style={{
-                                                        backgroundColor: currentTheme.bgSurface,
-                                                        color: currentTheme.textPrimary,
-                                                        borderColor: currentTheme.borderSubtle,
-                                                    }}
-                                                >
-                                                    Direct Contact
-                                                </button>
-                                            </div>
-
-                                            {/* Mockup Room Cards Grid */}
-                                            <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                                <div
-                                                    className="p-3.5 rounded-xl border space-y-2"
-                                                    style={{
-                                                        backgroundColor: currentTheme.bgSurface,
-                                                        borderColor: currentTheme.borderSubtle,
-                                                    }}
-                                                >
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="font-bold text-xs">Deluxe King Suite</span>
-                                                        <span className="text-[10px] font-mono font-bold" style={{ color: currentTheme.accentPrimary }}>
-                                                            Verified
-                                                        </span>
-                                                    </div>
-                                                    <p className="text-[11px] leading-snug" style={{ color: currentTheme.textSecondary }}>
-                                                        Spacious master layout, climate control, complimentary fiber Wi-Fi.
-                                                    </p>
-                                                </div>
-
-                                                <div
-                                                    className="p-3.5 rounded-xl border space-y-2"
-                                                    style={{
-                                                        backgroundColor: currentTheme.bgSurface,
-                                                        borderColor: currentTheme.borderSubtle,
-                                                    }}
-                                                >
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="font-bold text-xs">Executive Double</span>
-                                                        <span className="text-[10px] font-mono font-bold" style={{ color: currentTheme.accentPrimary }}>
-                                                            Verified
-                                                        </span>
-                                                    </div>
-                                                    <p className="text-[11px] leading-snug" style={{ color: currentTheme.textSecondary }}>
-                                                        Twin executive bedding, direct elevator access, dedicated work desk.
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </div>
+                                <div className="grid grid-cols-3 gap-2.5 text-[12px]">
+                                    <div className="rounded-md border border-light-outline-variant bg-white px-3 py-2">
+                                        <p className="font-label text-[10px] uppercase tracking-wider text-light-on-surface-variant">Type</p>
+                                        <p className="font-mono text-[11px] text-deep-navy mt-0.5 capitalize">{selectedTheme.fontCategory}</p>
+                                    </div>
+                                    <div className="rounded-md border border-light-outline-variant bg-white px-3 py-2">
+                                        <p className="font-label text-[10px] uppercase tracking-wider text-light-on-surface-variant">Accent</p>
+                                        <p className="font-mono text-[11px] text-deep-navy mt-0.5">{selectedTheme.accentPrimary}</p>
+                                    </div>
+                                    <div className="rounded-md border border-light-outline-variant bg-white px-3 py-2">
+                                        <p className="font-label text-[10px] uppercase tracking-wider text-light-on-surface-variant">Canvas</p>
+                                        <p className="font-mono text-[11px] text-deep-navy mt-0.5">{selectedTheme.bgCanvas}</p>
                                     </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
+                    </RevealBlock>
                 </section>
 
-                {/* HOW IT WORKS SECTION */}
-                <section id="how-it-works" className="border-t border-app-border bg-app-surface py-20 px-4 sm:px-8 scroll-mt-16">
-                    <div className="mx-auto max-w-6xl space-y-12">
-                        <div className="text-center space-y-3 max-w-2xl mx-auto">
-                            <span className="text-xs font-bold tracking-widest uppercase text-app-accent">
-                                Workflow Architecture
+                {/* 8. Pricing — Restored Elevated Commercial Hierarchy (Pending Owner Approval) */}
+                <section id="pricing" className="scroll-mt-20 bg-light-surface-dim border-b border-light-outline-variant">
+                    <RevealBlock className="max-w-[1280px] mx-auto px-5 sm:px-md lg:px-3xl py-16 sm:py-2xl lg:py-4xl flex flex-col gap-12">
+                        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+                            <div className="max-w-2xl flex flex-col gap-sm">
+                                <span className="font-label text-label-md font-medium text-teal-ink">Plans &amp; pricing</span>
+                                <h2 className="font-display text-display-md-mobile lg:text-display-md font-bold text-deep-navy text-balance">
+                                    Start building, launch when plans are finalized.
+                                </h2>
+                                <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+                                    Explore document intake, fact verification, and theme customization today. Commercial pricing and billing commitments remain pending owner approval.
+                                </p>
+                            </div>
+                            <span className="self-start lg:self-end inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-light-outline-variant font-mono text-[11px] text-light-on-surface-variant shrink-0">
+                                <span className="w-2 h-2 rounded-full bg-warning" aria-hidden="true" />
+                                Billing not active
                             </span>
-                            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-app-primary">
-                                Four steps from raw source to live website
-                            </h2>
-                            <p className="text-sm sm:text-base text-app-secondary">
-                                No generic prompt templates. VerityWeb reads concrete evidence and builds an authentic web presence.
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-7 items-stretch pt-2">
+                            {/* Starter */}
+                            <article className="kreviora-card-accent rounded-xl border border-light-outline-variant p-8 flex flex-col justify-between gap-8 bg-light-surface overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_-16px_rgba(15,23,42,0.14)]">
+                                <div className="flex flex-col gap-5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h3 className="font-title text-title-lg font-bold text-deep-navy">Starter</h3>
+                                        <span className="font-label text-label-sm text-light-on-surface-variant">For solo founders</span>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <p className="font-display text-display-md font-bold text-deep-navy tabular-nums">
+                                            TBD<span className="text-body-md text-light-on-surface-variant font-normal"> / month</span>
+                                        </p>
+                                        <p className="font-mono text-[11px] text-light-on-surface-variant">Pending owner approval</p>
+                                    </div>
+                                    <ul className="flex flex-col gap-3 font-body text-body-md text-light-on-surface-variant border-t border-light-outline-variant pt-5">
+                                        <li className="flex items-center gap-2.5"><span className="material-symbols-outlined text-[18px] text-teal-ink" aria-hidden="true">check</span>Source upload &amp; URL intake</li>
+                                        <li className="flex items-center gap-2.5"><span className="material-symbols-outlined text-[18px] text-teal-ink" aria-hidden="true">check</span>Fact review &amp; conflict checks</li>
+                                        <li className="flex items-center gap-2.5"><span className="material-symbols-outlined text-[18px] text-teal-ink" aria-hidden="true">check</span>Visual editor &amp; public link</li>
+                                    </ul>
+                                </div>
+                                <Link href={startHref} className="w-full inline-flex items-center justify-center py-3 px-6 min-h-[46px] rounded-md border border-light-outline-variant font-label text-label-lg font-medium text-deep-navy hover:border-deep-navy/40 hover:bg-light-surface-container-low transition-colors">
+                                    Create account
+                                </Link>
+                            </article>
+
+                            {/* Studio — Elevated Focal Card */}
+                            <article className="md:-translate-y-3 rounded-xl border-2 border-deep-navy p-8 flex flex-col justify-between gap-8 bg-light-surface shadow-[0_24px_54px_-16px_rgba(15,23,42,0.2)] transition-all duration-300 hover:md:-translate-y-4 hover:shadow-[0_28px_60px_-16px_rgba(15,23,42,0.26)]">
+                                <div className="flex flex-col gap-5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h3 className="font-title text-title-lg font-bold text-deep-navy">Studio</h3>
+                                        <span className="px-2.5 py-1 rounded-full bg-teal-tint border border-teal/35 text-teal-ink font-label text-[11px] font-semibold">
+                                            Planned core tier
+                                        </span>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <p className="font-display text-display-md font-bold text-deep-navy tabular-nums">
+                                            TBD<span className="text-body-md text-light-on-surface-variant font-normal"> / month</span>
+                                        </p>
+                                        <p className="font-mono text-[11px] text-teal-ink">Pending owner approval</p>
+                                    </div>
+                                    <ul className="flex flex-col gap-3 font-body text-body-md text-light-on-surface-variant border-t border-light-outline-variant pt-5">
+                                        <li className="flex items-center gap-2.5"><span className="material-symbols-outlined text-[18px] text-teal-ink" aria-hidden="true">check</span>Multiple business projects</li>
+                                        <li className="flex items-center gap-2.5"><span className="material-symbols-outlined text-[18px] text-teal-ink" aria-hidden="true">check</span>All 7 independent site themes</li>
+                                        <li className="flex items-center gap-2.5"><span className="material-symbols-outlined text-[18px] text-teal-ink" aria-hidden="true">check</span>Persistent owner theme lock</li>
+                                    </ul>
+                                </div>
+                                <Link href={startHref} className="group w-full inline-flex items-center justify-center gap-2 py-3 px-6 min-h-[46px] rounded-md bg-deep-navy text-white font-label text-label-lg font-medium hover:bg-deep-navy/92 transition-colors shadow-sm">
+                                    <span>Get started</span>
+                                    <span className="material-symbols-outlined text-[18px] text-mint transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true">arrow_forward</span>
+                                </Link>
+                            </article>
+
+                            {/* Agency */}
+                            <article className="kreviora-card-accent rounded-xl border border-light-outline-variant p-8 flex flex-col justify-between gap-8 bg-light-surface overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_-16px_rgba(15,23,42,0.14)]">
+                                <div className="flex flex-col gap-5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h3 className="font-title text-title-lg font-bold text-deep-navy">Agency</h3>
+                                        <span className="font-label text-label-sm text-light-on-surface-variant">For client teams</span>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <p className="font-display text-display-md font-bold text-deep-navy tabular-nums">
+                                            Custom
+                                        </p>
+                                        <p className="font-mono text-[11px] text-light-on-surface-variant">Pending rollout details</p>
+                                    </div>
+                                    <ul className="flex flex-col gap-3 font-body text-body-md text-light-on-surface-variant border-t border-light-outline-variant pt-5">
+                                        <li className="flex items-center gap-2.5"><span className="material-symbols-outlined text-[18px] text-teal-ink" aria-hidden="true">check</span>Multi-client website workflows</li>
+                                        <li className="flex items-center gap-2.5"><span className="material-symbols-outlined text-[18px] text-teal-ink" aria-hidden="true">check</span>Source-verified client content</li>
+                                        <li className="flex items-center gap-2.5"><span className="material-symbols-outlined text-[18px] text-teal-ink" aria-hidden="true">check</span>Direct requirements discussion</li>
+                                    </ul>
+                                </div>
+                                <a href="#contact" className="w-full inline-flex items-center justify-center py-3 px-6 min-h-[46px] rounded-md border border-light-outline-variant font-label text-label-lg font-medium text-deep-navy hover:border-deep-navy/40 hover:bg-light-surface-container-low transition-colors">
+                                    Contact us
+                                </a>
+                            </article>
+                        </div>
+
+                        <p className="font-mono text-[12px] text-light-on-surface-variant">
+                            Note: Illustrative tier structure preserved for layout review. Final commercial pricing, usage limits, and payment billing are not confirmed or active.
+                        </p>
+                    </RevealBlock>
+                </section>
+
+                {/* 9. Smooth Animated FAQ Accordion */}
+                <section id="faq" className="scroll-mt-20 bg-light-surface border-b border-light-outline-variant">
+                    <RevealBlock className="max-w-[1280px] mx-auto px-5 sm:px-md lg:px-3xl py-16 sm:py-2xl lg:py-4xl grid grid-cols-1 lg:grid-cols-12 gap-xl lg:gap-2xl">
+                        <div className="lg:col-span-4 flex flex-col gap-sm">
+                            <span className="font-label text-label-md font-medium text-teal-ink">Questions</span>
+                            <h2 className="font-headline text-headline-lg font-bold text-deep-navy">Frequently asked</h2>
+                            <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+                                Key answers about fact verification, independent themes, and supported source formats.
                             </p>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                            {/* Step 1 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-bg space-y-3 relative group hover:border-app-accent/50 transition-colors">
-                                <span className="font-mono text-3xl font-extrabold text-app-accent/40 group-hover:text-app-accent transition-colors">
-                                    01
-                                </span>
-                                <h3 className="text-base font-bold text-app-primary">Upload Business Sources</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    Provide your real PDF brochures, catalogues, rate cards, or intake facts. VerityWeb inspects the underlying data streams.
-                                </p>
-                            </div>
-
-                            {/* Step 2 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-bg space-y-3 relative group hover:border-app-accent/50 transition-colors">
-                                <span className="font-mono text-3xl font-extrabold text-app-accent/40 group-hover:text-app-accent transition-colors">
-                                    02
-                                </span>
-                                <h3 className="text-base font-bold text-app-primary">Extract Evidence & Images</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    Embedded PDF photos are automatically extracted to your media library while facts are audited with strict anti-hallucination rules.
-                                </p>
-                            </div>
-
-                            {/* Step 3 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-bg space-y-3 relative group hover:border-app-accent/50 transition-colors">
-                                <span className="font-mono text-3xl font-extrabold text-app-accent/40 group-hover:text-app-accent transition-colors">
-                                    03
-                                </span>
-                                <h3 className="text-base font-bold text-app-primary">Studio Customization</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    Tailor your sections, switch between 4 design token themes, reorder blocks, and inspect realistic mobile, tablet, and desktop viewports.
-                                </p>
-                            </div>
-
-                            {/* Step 4 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-bg space-y-3 relative group hover:border-app-accent/50 transition-colors">
-                                <span className="font-mono text-3xl font-extrabold text-app-accent/40 group-hover:text-app-accent transition-colors">
-                                    04
-                                </span>
-                                <h3 className="text-base font-bold text-app-primary">Publish & Host Instantly</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    One-click publish generates a fast, SEO-friendly live public website with secure asset serving and complete multi-device responsiveness.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                {/* CORE ENGINE CAPABILITIES */}
-                <section id="features" className="border-t border-app-border bg-app-bg py-20 px-4 sm:px-8 scroll-mt-16">
-                    <div className="mx-auto max-w-6xl space-y-12">
-                        <div className="text-center space-y-3 max-w-2xl mx-auto">
-                            <span className="text-xs font-bold tracking-widest uppercase text-app-accent">
-                                Platform Capabilities
-                            </span>
-                            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-app-primary">
-                                Engineered for truth, precision, and design rigor
-                            </h2>
-                            <p className="text-sm sm:text-base text-app-secondary">
-                                Every capability is built to eliminate boilerplate generation and deliver websites real businesses can proudly share.
-                            </p>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {/* Feature 1 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-surface space-y-3">
-                                <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
-                                    <Icon name="file" className="h-5 w-5" />
-                                </div>
-                                <h3 className="text-base font-bold text-app-primary">PDF Raster Image Extraction</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    Unpacks authentic embedded DCTDecode photos from uploaded PDF brochures into durable project assets ready for hero and gallery placement.
-                                </p>
-                            </div>
-
-                            {/* Feature 2 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-surface space-y-3">
-                                <div className="h-10 w-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
-                                    <Icon name="shield" className="h-5 w-5" />
-                                </div>
-                                <h3 className="text-base font-bold text-app-primary">Anti-Hallucination Guardrails</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    Strict factual integrity rules reject placeholder claims and unsupported facilities. Missing business details are left out rather than invented.
-                                </p>
-                            </div>
-
-                            {/* Feature 3 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-surface space-y-3">
-                                <div className="h-10 w-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
-                                    <Icon name="grid" className="h-5 w-5" />
-                                </div>
-                                <h3 className="text-base font-bold text-app-primary">Category-Aware Synthesis</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    Tailored architectures for Lodging, Dining, Professional Services, and Retail—structuring appropriate accommodations, menus, hours, and policies.
-                                </p>
-                            </div>
-
-                            {/* Feature 4 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-surface space-y-3">
-                                <div className="h-10 w-10 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
-                                    <Icon name="spark" className="h-5 w-5" />
-                                </div>
-                                <h3 className="text-base font-bold text-app-primary">4 Cohesive Design Token Themes</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    Complete token systems pairing typefaces, surface palettes, button radii, and border accents. Switch themes seamlessly without visual degradation.
-                                </p>
-                            </div>
-
-                            {/* Feature 5 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-surface space-y-3">
-                                <div className="h-10 w-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold">
-                                    <Icon name="monitor" className="h-5 w-5" />
-                                </div>
-                                <h3 className="text-base font-bold text-app-primary">Realistic Multi-Device Preview</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    Studio Editor accurately emulates Mobile (390px with drawer navigation), Tablet (768px), and Desktop (1240px) with zero horizontal overflow.
-                                </p>
-                            </div>
-
-                            {/* Feature 6 */}
-                            <div className="p-6 rounded-2xl border border-app-border bg-app-surface space-y-3">
-                                <div className="h-10 w-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold">
-                                    <Icon name="globe" className="h-5 w-5" />
-                                </div>
-                                <h3 className="text-base font-bold text-app-primary">Instant Production Deployment</h3>
-                                <p className="text-xs leading-relaxed text-app-secondary">
-                                    Publish to high-performance public routes (/sites/[slug]) with owner-authorized asset privacy and ground-truth verification badges.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                {/* THEMES SHOWCASE */}
-                <section id="themes" className="border-t border-app-border bg-app-surface py-20 px-4 sm:px-8 scroll-mt-16">
-                    <div className="mx-auto max-w-6xl space-y-12">
-                        <div className="text-center space-y-3 max-w-2xl mx-auto">
-                            <span className="text-xs font-bold tracking-widest uppercase text-app-accent">
-                                Design Token System
-                            </span>
-                            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-app-primary">
-                                Four distinctive themes, zero visual clashing
-                            </h2>
-                            <p className="text-sm sm:text-base text-app-secondary">
-                                Themes are engineered token matrices ensuring colors, typography, and card components blend naturally.
-                            </p>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                            {(['elegant-premium', 'bold-contemporary', 'warm-classic', 'modern-minimal'] as WebsiteThemeId[]).map((tId) => {
-                                const t = WEBSITE_THEMES[tId];
-                                const isSelected = activeThemePreview === tId;
+                        <div className="lg:col-span-8 flex flex-col gap-3">
+                            {FAQ_ITEMS.map((item, idx) => {
+                                const isOpen = openFaqIdx === idx;
+                                const panelId = `faq-panel-${idx}`;
                                 return (
                                     <div
-                                        key={tId}
-                                        onClick={() => setActiveThemePreview(tId)}
-                                        className={`cursor-pointer rounded-2xl border p-5 flex flex-col justify-between transition-all duration-200 ${
-                                            isSelected
-                                                ? 'border-app-accent ring-2 ring-app-accent/30 bg-app-elevated shadow-lg'
-                                                : 'border-app-border bg-app-bg hover:border-app-accent/40'
+                                        key={item.q}
+                                        className={`rounded-lg border transition-colors duration-200 ${
+                                            isOpen
+                                                ? 'bg-light-surface border-deep-navy/25 shadow-[0_10px_28px_-18px_rgba(15,23,42,0.18)]'
+                                                : 'bg-light-surface-container-low border-light-outline-variant hover:border-deep-navy/20'
                                         }`}
                                     >
-                                        <div className="space-y-3">
-                                            {/* Swatch dots */}
-                                            <div className="flex items-center justify-between">
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="h-5 w-5 rounded-full border border-black/30 ring-1 ring-white/20 shadow-sm" style={{ backgroundColor: t.bgCanvas }} />
-                                                    <span className="h-5 w-5 rounded-full border border-black/30 ring-1 ring-white/20 shadow-sm" style={{ backgroundColor: t.bgSurface }} />
-                                                    <span className="h-5 w-5 rounded-full border border-black/30 ring-1 ring-white/20 shadow-sm" style={{ backgroundColor: t.accentPrimary }} />
-                                                </div>
-                                                <span className="text-[10px] font-mono uppercase font-semibold text-app-muted">
-                                                    {t.fontCategory}
-                                                </span>
-                                            </div>
-
-                                            <div>
-                                                <h3 className="font-bold text-base text-app-primary">{t.name}</h3>
-                                                <p className="text-xs text-app-accent font-medium">{t.tagline}</p>
-                                            </div>
-
-                                            <p className="text-xs leading-relaxed text-app-secondary line-clamp-3">
-                                                {t.description}
-                                            </p>
-                                        </div>
-
-                                        <div className="pt-4 mt-4 border-t border-app-border flex items-center justify-between text-xs">
-                                            <span className="font-mono text-[10px] text-app-muted">{t.radiusButton}</span>
-                                            <span className={`text-[11px] font-bold ${isSelected ? 'text-app-accent' : 'text-app-secondary'}`}>
-                                                {isSelected ? '✓ Previewing' : 'Click to preview →'}
+                                        <button
+                                            type="button"
+                                            aria-expanded={isOpen}
+                                            aria-controls={panelId}
+                                            onClick={() => setOpenFaqIdx(isOpen ? -1 : idx)}
+                                            className="w-full p-5 sm:p-6 text-left flex items-center justify-between gap-4 font-title text-title-md font-semibold text-deep-navy"
+                                        >
+                                            <span>{item.q}</span>
+                                            <span
+                                                className={`material-symbols-outlined text-title-lg text-light-on-surface-variant shrink-0 transition-transform duration-300 ${
+                                                    isOpen ? 'rotate-180 text-teal-ink' : ''
+                                                }`}
+                                                aria-hidden="true"
+                                            >
+                                                expand_more
                                             </span>
+                                        </button>
+                                        <div id={panelId} className="kreviora-accordion-panel" data-open={isOpen}>
+                                            <div className="kreviora-accordion-inner">
+                                                <p className="px-5 sm:px-6 pb-5 sm:pb-6 pt-0 font-body text-body-md text-light-on-surface-variant text-pretty">
+                                                    {item.a}
+                                                </p>
+                                            </div>
                                         </div>
                                     </div>
                                 );
                             })}
                         </div>
-                    </div>
+                    </RevealBlock>
                 </section>
 
-                {/* FINAL CALL TO ACTION BANNER */}
-                <section className="border-t border-app-border bg-gradient-to-b from-app-surface to-app-bg py-20 px-4 sm:px-8">
-                    <div className="mx-auto max-w-4xl text-center rounded-3xl border border-app-border bg-app-surface p-8 sm:p-14 shadow-2xl space-y-6">
-                        <BrandSymbol className="mx-auto h-12 w-12" />
+                {/* 10. Contact & Enquiry Section */}
+                <ContactSection />
 
-                        <div className="space-y-2 max-w-2xl mx-auto">
-                            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-app-primary">
-                                Ready to build a website grounded in truth?
-                            </h2>
-                            <p className="text-sm sm:text-base text-app-secondary leading-relaxed">
-                                Join business owners turning documents and catalogs into verified, cohesive websites ready for the real world.
-                            </p>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                {/* 11. Closing CTA Band */}
+                <section className="bg-deep-navy text-white kreviora-dark-grid-bg kreviora-dark-atmosphere">
+                    <div className="max-w-[1280px] mx-auto px-5 sm:px-md lg:px-3xl py-20 lg:py-24 flex flex-col items-center text-center gap-6">
+                        <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-teal/30 bg-teal/10 font-label text-label-sm font-medium text-mint">
+                            <span className="kreviora-pulse-dot w-1.5 h-1.5 rounded-full bg-teal" aria-hidden="true" />
+                            From business ideas to digital experiences
+                        </span>
+                        <h2 className="font-display text-display-md-mobile sm:text-display-md lg:text-[42px] lg:leading-[1.14] font-bold max-w-2xl text-white text-balance">
+                            Ready to turn your real business materials into a finished website?
+                        </h2>
+                        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                             <Link
-                                href={auth.user ? route('projects.create') : route('register')}
-                                className="w-full sm:w-auto inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-app-accent px-8 text-sm font-bold text-app-accent-text shadow-lg shadow-blue-500/10 transition hover:bg-app-accent-hover hover:scale-[1.01]"
+                                href={startHref}
+                                className="group inline-flex items-center gap-2 rounded-md bg-white text-deep-navy px-7 py-3.5 min-h-[48px] font-label text-label-lg font-semibold hover:bg-slate-100 hover:-translate-y-[1px] transition-all"
                             >
-                                <span>Get Started Free</span>
-                                <span>→</span>
+                                Create your account
+                                <span className="material-symbols-outlined text-[18px] text-teal-ink transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true">arrow_forward</span>
                             </Link>
-
                             <Link
-                                href={auth.user ? route('dashboard') : route('login')}
-                                className="w-full sm:w-auto inline-flex min-h-12 items-center justify-center rounded-xl border border-app-border bg-app-elevated px-6 text-sm font-semibold text-app-primary shadow-sm transition hover:bg-app-surface"
+                                href={signInHref}
+                                className="inline-flex items-center gap-2 rounded-md border border-white/25 px-7 py-3.5 min-h-[48px] font-label text-label-lg font-medium text-white hover:bg-white/10 transition-colors"
                             >
-                                <span>Existing Workspace Sign In</span>
+                                {signInLabel}
                             </Link>
                         </div>
-
-                        <p className="text-[11px] text-app-muted font-mono pt-2">
-                            Engineered on Laravel 13 · React 18 · TypeScript · Inertia v2
-                        </p>
                     </div>
                 </section>
             </main>
 
-            {/* PUBLIC FOOTER */}
-            <footer className="border-t border-app-border bg-app-surface py-10 px-4 sm:px-8">
-                <div className="mx-auto max-w-7xl flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-app-secondary">
-                    <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
-                        <BrandLogo variant="horizontal" iconClassName="h-6 w-6" textClassName="text-lg" />
-                        <span className="hidden sm:inline text-app-muted">|</span>
-                        <span>Ground-truth verified AI website generation engine.</span>
+            {/* 12. Footer */}
+            <footer className="bg-light-surface border-t border-light-outline-variant">
+                <div className="max-w-[1280px] mx-auto px-5 sm:px-md lg:px-3xl py-10 sm:py-12 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                    <div className="flex flex-col gap-xs">
+                        <img
+                            src="/images/kreviora-logo.png"
+                            alt="KREVIORA"
+                            className="h-6 w-auto object-contain self-start"
+                        />
+                        <p className="font-label text-label-md text-light-on-surface-variant">
+                            From business ideas to digital experiences
+                        </p>
                     </div>
-
-                    <div className="flex flex-wrap items-center justify-center gap-6 font-medium">
-                        <a href="#how-it-works" className="hover:text-app-primary transition">How It Works</a>
-                        <a href="#features" className="hover:text-app-primary transition">Capabilities</a>
-                        <a href="#themes" className="hover:text-app-primary transition">Themes</a>
-                        <Link href={route('login')} className="hover:text-app-primary transition">Sign In</Link>
-                        <Link href={route('register')} className="hover:text-app-primary transition">Get Started</Link>
-                    </div>
-
-                    <div className="text-center md:text-right text-app-muted">
-                        <p>© {new Date().getFullYear()} VerityWeb. All rights reserved.</p>
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 font-body text-body-sm text-light-on-surface-variant">
+                        {NAV_ITEMS.map((item) => (
+                            <a key={item.id} href={`#${item.id}`} className="hover:text-deep-navy transition-colors">
+                                {item.label}
+                            </a>
+                        ))}
+                        <span className="font-mono text-[12px]">© 2026 KREVIORA</span>
                     </div>
                 </div>
             </footer>

@@ -363,4 +363,135 @@ class HybridOnboardingTest extends TestCase
         // The fact should exist safely as plain text without crashing or injecting commands
         $this->assertStringContainsString('Normal Bakery', $fact->fact_value);
     }
+
+    public function test_save_draft_rejects_unsupported_file_types(): void
+    {
+        $user = User::factory()->create();
+        Storage::fake('local');
+
+        $badFile = UploadedFile::fake()->create('pricing.docx', 50, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+
+        $response = $this->actingAs($user)->postJson(route('projects.save-draft'), [
+            'name' => 'Bad Upload Cafe',
+            'city' => 'Pune',
+            'files' => [$badFile],
+        ]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['files.0']);
+    }
+
+    public function test_save_draft_rejects_oversized_files(): void
+    {
+        $user = User::factory()->create();
+        Storage::fake('local');
+
+        // 11 MB > Laravel 10 MB cap (10240 KB)
+        $bigFile = UploadedFile::fake()->create('huge.pdf', 11264, 'application/pdf');
+
+        $response = $this->actingAs($user)->postJson(route('projects.save-draft'), [
+            'name' => 'Huge PDF Cafe',
+            'city' => 'Pune',
+            'files' => [$bigFile],
+        ]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['files.0']);
+    }
+
+    public function test_save_draft_rejects_unsafe_ssrf_urls(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->postJson(route('projects.save-draft'), [
+            'name' => 'SSRF Test',
+            'city' => 'Pune',
+            'links' => ['http://127.0.0.1:8000/admin'],
+        ]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['links.0']);
+    }
+
+    public function test_save_draft_returns_existing_files_and_persists_canonical_theme(): void
+    {
+        $user = User::factory()->create();
+        Storage::fake('local');
+
+        $pdf = UploadedFile::fake()->create('brochure.pdf', 120, 'application/pdf');
+
+        $response = $this->actingAs($user)->postJson(route('projects.save-draft'), [
+            'name' => 'Theme Studio',
+            'city' => 'Mumbai',
+            'onboarding_mode' => 'hybrid',
+            'preferred_theme' => 'editorial-botanical',
+            'files' => [$pdf],
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('preferred_theme', 'editorial-botanical')
+            ->assertJsonCount(1, 'existingFiles')
+            ->assertJsonPath('existingFiles.0.name', 'brochure.pdf');
+
+        $project = BusinessProject::findOrFail($response->json('project_id'));
+        $this->assertEquals('editorial-botanical', $project->theme_settings['theme']);
+    }
+
+    public function test_store_persists_canonical_preferred_theme_and_ignores_aliases(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->post(route('projects.store'), [
+            'name' => 'Forge Works',
+            'city' => 'Pune',
+            'onboarding_mode' => 'guided_first',
+            'preferred_theme' => 'industrial-precision',
+        ])->assertRedirect();
+
+        $project = BusinessProject::where('name', 'Forge Works')->firstOrFail();
+        $this->assertEquals('industrial-precision', $project->theme_settings['theme']);
+
+        // Non-canonical alias falls back cleanly to canonical 'elegant-premium'
+        $this->actingAs($user)->post(route('projects.store'), [
+            'name' => 'Alias Shop',
+            'city' => 'Pune',
+            'onboarding_mode' => 'guided_first',
+            'preferred_theme' => 'warm-editorial',
+        ])->assertRedirect();
+
+        $aliasProject = BusinessProject::where('name', 'Alias Shop')->firstOrFail();
+        $this->assertEquals('elegant-premium', $aliasProject->theme_settings['theme']);
+    }
+
+    public function test_owner_can_delete_saved_evidence_via_json_and_other_user_cannot(): void
+    {
+        $owner = User::factory()->create();
+        $intruder = User::factory()->create();
+        Storage::fake('local');
+
+        $pdf = UploadedFile::fake()->create('menu.pdf', 80, 'application/pdf');
+        $draftRes = $this->actingAs($owner)->postJson(route('projects.save-draft'), [
+            'name' => 'Safe Bistro',
+            'city' => 'Pune',
+            'files' => [$pdf],
+        ])->assertOk();
+
+        $projectId = $draftRes->json('project_id');
+        $evidenceId = $draftRes->json('existingFiles.0.id');
+
+        // Intruder cannot delete
+        $this->actingAs($intruder)
+            ->deleteJson(route('projects.evidences.destroy', ['project' => $projectId, 'evidence' => $evidenceId]))
+            ->assertStatus(403);
+        $this->assertDatabaseHas('business_evidences', ['id' => $evidenceId]);
+
+        // Owner can delete cleanly and receives updated empty existingFiles list
+        $this->actingAs($owner)
+            ->deleteJson(route('projects.evidences.destroy', ['project' => $projectId, 'evidence' => $evidenceId]))
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonCount(0, 'existingFiles');
+        $this->assertDatabaseMissing('business_evidences', ['id' => $evidenceId]);
+    }
 }

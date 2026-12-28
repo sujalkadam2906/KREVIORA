@@ -1,7 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useTheme, Theme, THEMES } from '@/hooks/useTheme';
 
-export default function ThemeSwitcher({ className = '' }: { className?: string }) {
+export default function ThemeSwitcher({
+    className = '',
+    align = 'right',
+    showLabelOnMobile = false,
+}: {
+    className?: string;
+    align?: 'left' | 'right';
+    showLabelOnMobile?: boolean;
+}) {
     const { theme, setTheme } = useTheme();
     const [isOpen, setIsOpen] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -65,7 +73,9 @@ export default function ThemeSwitcher({ className = '' }: { className?: string }
                 className="inline-flex items-center gap-2 rounded-lg border border-app-border bg-app-surface px-3 py-1.5 text-xs font-medium text-app-primary shadow-sm transition-all hover:bg-app-elevated focus:outline-none focus:ring-2 focus:ring-app-accent"
             >
                 <span className="text-app-accent">{getThemeIcon(currentTheme.id)}</span>
-                <span className="hidden sm:inline font-semibold text-app-primary">{currentTheme.name}</span>
+                <span className={`${showLabelOnMobile ? 'inline' : 'hidden sm:inline'} font-semibold text-app-primary`}>
+                    {currentTheme.name}
+                </span>
                 <svg className="h-3 w-3 text-app-muted opacity-70" viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
                 </svg>
@@ -75,7 +85,9 @@ export default function ThemeSwitcher({ className = '' }: { className?: string }
                 <div
                     role="menu"
                     aria-orientation="vertical"
-                    className="absolute right-0 z-50 mt-2 w-64 origin-top-right rounded-xl border border-app-border bg-app-surface p-2 shadow-xl ring-1 ring-black/5 focus:outline-none animate-in fade-in zoom-in-95 duration-100"
+                    className={`absolute ${
+                        align === 'left' ? 'left-0 origin-top-left' : 'right-0 origin-top-right'
+                    } z-50 mt-2 w-64 rounded-xl border border-app-border bg-app-surface p-2 shadow-xl ring-1 ring-black/5 focus:outline-none animate-in fade-in zoom-in-95 duration-100`}
                 >
                     <div className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-app-muted">
                         Select Workspace Theme

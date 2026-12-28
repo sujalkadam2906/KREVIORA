@@ -182,15 +182,50 @@ class DocumentProcessingService
                 $metadata['is_usable'] = false;
                 $metadata['quality_score'] = 0.0;
                 $metadata['label'] = 'Unreadable image file';
+                $metadata['exclusion_reason'] = 'Unreadable or corrupted image binary.';
+                $metadata['classification_source'] = 'validation';
+                $metadata['vision_analyzed'] = false;
             } else {
-                // Classify image using ImageClassificationService
-                $classification = $this->imageClassifier->classify(
+                // Reuse existing classification metadata if an unchanged image (same SHA-256) was already analyzed in this project
+                $cachedClassification = null;
+                if ($sha256) {
+                    $cachedEv = $project->evidences()
+                        ->where('file_type', 'image')
+                        ->get()
+                        ->first(fn ($ev) => ($ev->metadata['sha256'] ?? null) === $sha256 && !empty($ev->metadata['classification_source']));
+
+                    if ($cachedEv) {
+                        $cm = $cachedEv->metadata ?? [];
+                        $cachedClassification = [
+                            'category' => $cm['category'] ?? 'gallery',
+                            'sub_category' => $cm['sub_category'] ?? null,
+                            'confidence' => $cm['confidence'] ?? 0.85,
+                            'quality_score' => $cm['quality_score'] ?? 0.80,
+                            'label' => $cm['label'] ?? $originalName,
+                            'visual_description' => $cm['visual_description'] ?? null,
+                            'tags' => $cm['tags'] ?? [],
+                            'is_usable' => $cm['is_usable'] ?? true,
+                            'exclusion_reason' => $cm['exclusion_reason'] ?? null,
+                            'recommended_sections' => $cm['recommended_sections'] ?? [],
+                            'model_used' => $cm['model_used'] ?? null,
+                            'vision_analyzed' => (bool) ($cm['vision_analyzed'] ?? false),
+                            'classification_source' => 'cached_sha256',
+                        ];
+                    }
+                }
+
+                $classification = $cachedClassification ?? $this->imageClassifier->classify(
                     $fullPath,
                     $base64,
                     $originalName,
                     $mime,
                     $width,
-                    $height
+                    $height,
+                    [
+                        'business_name' => $project->name,
+                        'category' => $project->category,
+                        'city' => $project->city,
+                    ]
                 );
 
                 $metadata['category'] = $classification['category'];
@@ -198,8 +233,13 @@ class DocumentProcessingService
                 $metadata['confidence'] = $classification['confidence'];
                 $metadata['quality_score'] = $classification['quality_score'] ?? 0.80;
                 $metadata['label'] = $classification['label'];
+                $metadata['visual_description'] = $classification['visual_description'] ?? null;
                 $metadata['tags'] = $classification['tags'];
                 $metadata['is_usable'] = $classification['is_usable'] ?? true;
+                $metadata['exclusion_reason'] = $classification['exclusion_reason'] ?? null;
+                $metadata['recommended_sections'] = $classification['recommended_sections'] ?? [];
+                $metadata['classification_source'] = $classification['classification_source'] ?? 'heuristic';
+                $metadata['vision_analyzed'] = (bool) ($classification['vision_analyzed'] ?? false);
                 $metadata['model_used'] = $classification['model_used'] ?? null;
             }
         }
@@ -523,7 +563,7 @@ class DocumentProcessingService
             // Match (string) Tj
             if (preg_match_all('#\((.*?)\)\s*Tj#s', $block, $tjMatches)) {
                 foreach ($tjMatches[1] as $match) {
-                    $streamText .= $this->decodePdfEscapeSequences($match) . ' ';
+                    $streamText .= $this->decodePdfEscapeSequences($match) . "\n";
                 }
             }
 
@@ -534,7 +574,7 @@ class DocumentProcessingService
                         foreach ($arrayStrings[1] as $str) {
                             $streamText .= $this->decodePdfEscapeSequences($str);
                         }
-                        $streamText .= ' ';
+                        $streamText .= "\n";
                     }
                 }
             }

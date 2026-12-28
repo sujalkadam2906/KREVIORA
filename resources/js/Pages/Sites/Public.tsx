@@ -2,12 +2,19 @@ import React, { useEffect } from 'react';
 import PublicSiteView, { ProjectData } from '@/Components/PublicSiteView';
 import { getThemeTokens } from '@/types/theme';
 
-export default function Public({ project }: { project: ProjectData }) {
+interface PublicPageProps {
+    project: ProjectData;
+    seoMeta?: {
+        title?: string;
+        description?: string;
+    };
+}
+
+export default function Public({ project, seoMeta }: PublicPageProps) {
     const tokens = getThemeTokens(project.theme_settings?.theme);
 
     useEffect(() => {
         const prevTheme = document.documentElement.getAttribute('data-theme');
-        // Clear platform dashboard theme
         document.documentElement.removeAttribute('data-theme');
         document.documentElement.setAttribute('data-customer-site', 'true');
         document.documentElement.style.colorScheme =
@@ -26,12 +33,12 @@ export default function Public({ project }: { project: ProjectData }) {
                 try {
                     const stored = localStorage.getItem('verityweb_theme') || 'executive-light';
                     document.documentElement.setAttribute('data-theme', stored);
-                } catch (e) {
+                } catch {
                     // ignore
                 }
             }
         };
     }, [tokens.id, tokens.bgCanvas]);
 
-    return <PublicSiteView project={project} />;
+    return <PublicSiteView project={project} seoTitle={seoMeta?.title} />;
 }

@@ -37,7 +37,9 @@ class SourceResearchService
         }
 
         try {
+            $verifyOption = GeminiService::resolveTlsVerifyOption();
             $response = Http::withHeaders(['User-Agent' => self::USER_AGENT])
+                ->withOptions(['verify' => $verifyOption])
                 ->timeout(self::TIMEOUT_SECONDS)
                 ->connectTimeout(3)
                 ->withoutRedirecting() // Inspect redirects manually to prevent SSRF redirect bypass
@@ -56,7 +58,10 @@ class SourceResearchService
                     $redirectSafety = $this->validateUrlSafety($redirectUrl);
                     if ($redirectSafety['safe']) {
                         $response = Http::withHeaders(['User-Agent' => self::USER_AGENT])
+                            ->withOptions(['verify' => $verifyOption])
                             ->timeout(self::TIMEOUT_SECONDS)
+                            ->connectTimeout(3)
+                            ->withoutRedirecting()
                             ->get($redirectUrl);
                         $statusCode = $response->status();
                     }
@@ -72,6 +77,7 @@ class SourceResearchService
                     'status' => 'failed',
                     'metadata' => [
                         'status_code' => $statusCode,
+                        'retrieved_at' => now()->toIso8601String(),
                         'error' => "HTTP error {$statusCode} returned by remote server.",
                     ],
                 ]);
@@ -90,6 +96,7 @@ class SourceResearchService
                 'status' => 'processed',
                 'metadata' => [
                     'status_code' => $statusCode,
+                    'retrieved_at' => now()->toIso8601String(),
                     'title' => $parsedContent['title'],
                     'meta_description' => $parsedContent['description'],
                     'found_phones' => $parsedContent['phones'],
@@ -254,7 +261,7 @@ class SourceResearchService
         $cleanHtml = preg_replace('#<script(.*?)>(.*?)</script>#is', '', $html);
         $cleanHtml = preg_replace('#<style(.*?)>(.*?)</style>#is', '', $cleanHtml);
         $cleanHtml = preg_replace('#<nav(.*?)>(.*?)</nav>#is', '', $cleanHtml);
-        $cleanHtml = preg_replace('#<footer(.*?)>(.*?)</footer >#is', '', $cleanHtml);
+        $cleanHtml = preg_replace('#<footer(.*?)>(.*?)</footer>#is', '', $cleanHtml);
         $plainText = trim(strip_tags($cleanHtml));
         $plainText = preg_replace('/[ \t]+/', ' ', $plainText);
         $plainText = preg_replace('/(\r?\n){3,}/', "\n\n", $plainText);

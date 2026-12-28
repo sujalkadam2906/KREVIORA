@@ -149,6 +149,16 @@ class WebsiteValidationService
             }
         }
 
+        // 9. Normalize Design Blueprint if present (preserve legacy projects without blueprint)
+        if (array_key_exists('blueprint', $data)) {
+            $eligible = is_array($data['sections'] ?? null) ? $data['sections'] : [];
+            $bpResult = DesignBlueprintSchema::validateAndNormalize($data['blueprint'], 'general', $eligible);
+            $data['blueprint'] = $bpResult['blueprint'];
+            if (!$bpResult['is_valid']) {
+                $repairs = array_merge($repairs, $bpResult['errors']);
+            }
+        }
+
         return [
             'is_valid' => count($errors) === 0,
             'errors' => $errors,
@@ -182,6 +192,22 @@ class WebsiteValidationService
         }
 
         return (bool) preg_match('/(founder|patriarch|mahamad)/i', $url);
+    }
+
+    /**
+     * Check if a URL points to a placeholder/example/demo asset rather than
+     * a genuine business photograph. Placeholder assets must never be used
+     * as hero imagery.
+     */
+    protected function isPlaceholderUrl(string $url): bool
+    {
+        if ($url === '') {
+            return false;
+        }
+        return (bool) preg_match(
+            '/(example|placeholder|demo|sample|northbridge|alder-finch|sora-botanical|lorem|unsplash\.com\/source|via\.placeholder)/i',
+            $url
+        );
     }
 
     /**
@@ -238,5 +264,125 @@ class WebsiteValidationService
         });
 
         return $data;
+    }
+
+    /**
+     * Evaluate website content, imagery, navigation, and CTA integrity using real checks.
+     * Never invents arbitrary percentages or claims perfection when data is missing.
+     *
+     * @return array{
+     *   status: 'ready'|'needs_attention',
+     *   checks_passed: int,
+     *   checks_total: int,
+     *   checks: array<int, array{id: string, label: string, passed: bool, detail: string, auto_fixable?: bool}>,
+     *   duplicate_image_urls: array<int, string>,
+     *   empty_sections: array<int, string>
+     * }
+     */
+    public function evaluateQuality(array $sectionsData, BusinessProject $project): array
+    {
+        $checks = [];
+        $activeSections = array_values(array_diff(
+            $sectionsData['sections'] ?? [],
+            $sectionsData['hidden'] ?? []
+        ));
+
+        // 1. Hero heading & CTA destination check
+        $heroHeading = trim((string) ($sectionsData['hero']['heading'] ?? $sectionsData['headline'] ?? ''));
+        $ctaLabel = trim((string) ($sectionsData['hero']['cta_primary'] ?? $sectionsData['cta'] ?? ''));
+        $ctaTarget = trim((string) ($sectionsData['blueprint']['cta_strategy']['primary_target'] ?? '#contact'));
+        $heroImage = trim((string) ($sectionsData['hero']['image'] ?? $sectionsData['hero_image'] ?? ''));
+        $placeholderHero = $this->isPlaceholderUrl($heroImage);
+        $checks[] = [
+            'id' => 'hero_and_cta',
+            'label' => 'Hero heading & CTA destination',
+            'passed' => $heroHeading !== '' && mb_strlen($heroHeading) <= 120 && $ctaLabel !== '' && str_starts_with($ctaTarget, '#') && !$placeholderHero,
+            'detail' => $heroHeading === ''
+                ? 'Hero headline is empty.'
+                : ($placeholderHero ? 'Hero image is a placeholder/example photograph; replace with a genuine asset or omit.' : ($ctaLabel === '' ? 'Primary CTA label is missing.' : "Headline and {$ctaTarget} CTA are set.")),
+        ];
+
+        // 2. Empty visible section detection
+        $emptySections = [];
+        foreach ($activeSections as $sec) {
+            if ($sec === 'Story' && empty(trim((string) ($sectionsData['about']['story_body'] ?? $sectionsData['story_body'] ?? '')))) {
+                $emptySections[] = 'Story';
+            } elseif (in_array($sec, ['Services', 'Accommodations', 'Menu & Specialties'], true) && empty($sectionsData['offerings'] ?? $sectionsData['services'] ?? [])) {
+                $emptySections[] = $sec;
+            } elseif ($sec === 'Gallery' && empty($sectionsData['gallery'] ?? [])) {
+                $emptySections[] = 'Gallery';
+            } elseif ($sec === 'FAQs' && empty($sectionsData['faqs'] ?? [])) {
+                $emptySections[] = 'FAQs';
+            }
+        }
+        $checks[] = [
+            'id' => 'no_empty_sections',
+            'label' => 'Visible sections contain real content',
+            'passed' => empty($emptySections),
+            'detail' => empty($emptySections)
+                ? 'All visible sections are populated.'
+                : 'Empty visible sections: ' . implode(', ', $emptySections) . '.',
+            'auto_fixable' => !empty($emptySections),
+        ];
+
+        // 3. Repeated image reuse across Hero, Offerings, Showcase, Gallery
+        $urlPlacements = [];
+        $track = function (?string $url, string $place) use (&$urlPlacements) {
+            if (!$url) {
+                return;
+            }
+            $urlPlacements[$url][] = $place;
+        };
+        $track($sectionsData['hero']['image'] ?? $sectionsData['hero_image'] ?? null, 'Hero');
+        foreach ($sectionsData['offerings'] ?? [] as $idx => $off) {
+            $track($off['image'] ?? null, 'Offering #' . ($idx + 1));
+        }
+        foreach ($sectionsData['product_showcase']['categories'] ?? [] as $c) {
+            $track($c['image_url'] ?? null, $c['category_name'] ?? 'Product category');
+        }
+        foreach ($sectionsData['gallery'] ?? [] as $g) {
+            $track($g['url'] ?? null, 'Gallery');
+        }
+        $duplicateUrls = array_keys(array_filter($urlPlacements, fn ($places) => count($places) > 1));
+        $checks[] = [
+            'id' => 'no_duplicate_images',
+            'label' => 'No repeated photographs across sections',
+            'passed' => empty($duplicateUrls),
+            'detail' => empty($duplicateUrls)
+                ? 'Each placed photograph is used once.'
+                : count($duplicateUrls) . ' image URL(s) appear in multiple sections.',
+            'auto_fixable' => !empty($duplicateUrls),
+        ];
+
+        // 4. Image alt-text / title completeness
+        $missingAlt = collect($sectionsData['gallery'] ?? [])
+            ->filter(fn ($g) => empty(trim((string) ($g['title'] ?? $g['file_name'] ?? ''))))
+            ->count();
+        $checks[] = [
+            'id' => 'image_alt_text',
+            'label' => 'Image alt text & labels present',
+            'passed' => $missingAlt === 0,
+            'detail' => $missingAlt === 0 ? 'All gallery images have descriptive titles.' : "{$missingAlt} gallery image(s) missing labels.",
+        ];
+
+        // 5. Contact & navigation readiness
+        $hasContactInfo = !empty($sectionsData['phone']) || !empty($sectionsData['address']) || !empty($project->city);
+        $checks[] = [
+            'id' => 'contact_readiness',
+            'label' => 'Contact or locality information present',
+            'passed' => $hasContactInfo,
+            'detail' => $hasContactInfo ? 'Business contact/location anchor is configured.' : 'Add phone, address, or city for customer inquiries.',
+        ];
+
+        $passedCount = collect($checks)->where('passed', true)->count();
+
+        return [
+            'status' => ($passedCount === count($checks)) ? 'ready' : 'needs_attention',
+            'checks_passed' => $passedCount,
+            'checks_total' => count($checks),
+            'checks' => $checks,
+            'duplicate_image_urls' => $duplicateUrls,
+            'empty_sections' => $emptySections,
+        ];
     }
 }

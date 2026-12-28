@@ -3,30 +3,43 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   VERITYWEB THREE-THEME SYSTEM DESIGN TOKENS
+   KREVIORA PLATFORM DESIGN TOKENS (Isolated from .public-site-root)
    ========================================================================== */
 
-/* Theme A — Executive Light (Default) */
+/* KREVIORA Light (Default Platform Theme) */
 :root,
+[data-theme="kreviora-light"],
 [data-theme="executive-light"] {
-    --app-bg: #F7F8FA;
+    --app-bg: #F2F4F7;
     --app-surface: #FFFFFF;
-    --app-surface-elevated: #F0F2F5;
-    --app-text-primary: #172033;
-    --app-text-secondary: #667085;
+    --app-surface-elevated: #F8FAFC;
+    --app-text-primary: #0F172A;
+    --app-text-secondary: #475569;
     --app-text-muted: #94A3B8;
-    --app-accent: #4F46E5;
-    --app-accent-hover: #4338CA;
-    --app-accent-light: #EEF2FF;
+    --app-accent: #0F172A;
+    --app-accent-hover: #1E293B;
+    --app-accent-light: #E6FAF8;
     --app-accent-text: #FFFFFF;
-    --app-border: #E5E7EB;
+    --app-border: #E2E8F0;
     --app-border-subtle: #F1F5F9;
     --app-success: #15803D;
     --app-success-bg: #DCFCE7;
     --app-warning: #B45309;
     --app-warning-bg: #FEF3C7;
-    --app-card-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.05), 0 1px 2px -1px rgb(0 0 0 / 0.05);
+    --app-card-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.04);
     color-scheme: light;
+}
+
+.material-symbols-outlined {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    line-height: 1 !important;
+    box-sizing: content-box;
+    overflow: hidden;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: middle;
 }
 
 /* Theme B — Midnight Pro */
@@ -71,6 +84,264 @@
     --app-warning-bg: #FDF3E7;
     --app-card-shadow: 0 1px 3px 0 rgb(41 37 31 / 0.06), 0 1px 2px -1px rgb(41 37 31 / 0.04);
     color-scheme: light;
+}
+
+/* ==========================================================================
+   KREVIORA MARKETING & AUTH MOTION UTILITIES (Scoped, Reduced-Motion Safe)
+   ========================================================================== */
+@keyframes krevioraFadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes krevioraScaleIn {
+    from {
+        opacity: 0;
+        transform: translateY(24px) scale(0.965);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes krevioraFloatA {
+    0%, 100% {
+        transform: translate3d(0, 0, 0);
+    }
+    50% {
+        transform: translate3d(0, -8px, 0);
+    }
+}
+
+@keyframes krevioraFloatB {
+    0%, 100% {
+        transform: translate3d(0, 0, 0);
+    }
+    50% {
+        transform: translate3d(0, 9px, 0);
+    }
+}
+
+@keyframes krevioraFloatC {
+    0%, 100% {
+        transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+    50% {
+        transform: translate3d(3px, -6px, 0) rotate(0.6deg);
+    }
+}
+
+@keyframes krevioraScanLine {
+    0% {
+        transform: translateY(-100%);
+        opacity: 0;
+    }
+    15% {
+        opacity: 0.7;
+    }
+    85% {
+        opacity: 0.7;
+    }
+    100% {
+        transform: translateY(260%);
+        opacity: 0;
+    }
+}
+
+@keyframes krevioraPulseDot {
+    0%, 100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+    50% {
+        transform: scale(1.45);
+        opacity: 0.45;
+    }
+}
+
+@keyframes krevioraModalEnter {
+    from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.kreviora-fade-up {
+    animation: krevioraFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kreviora-scale-in {
+    animation: krevioraScaleIn 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kreviora-modal-enter {
+    animation: krevioraModalEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kreviora-delay-1 { animation-delay: 70ms; }
+.kreviora-delay-2 { animation-delay: 140ms; }
+.kreviora-delay-3 { animation-delay: 210ms; }
+.kreviora-delay-4 { animation-delay: 280ms; }
+.kreviora-delay-5 { animation-delay: 360ms; }
+.kreviora-delay-6 { animation-delay: 440ms; }
+
+.kreviora-float-a {
+    animation: krevioraFloatA 6.2s ease-in-out infinite;
+    will-change: transform;
+}
+
+.kreviora-float-b {
+    animation: krevioraFloatB 7.1s ease-in-out infinite;
+    will-change: transform;
+}
+
+.kreviora-float-c {
+    animation: krevioraFloatC 8s ease-in-out infinite;
+    will-change: transform;
+}
+
+.kreviora-scan-line {
+    animation: krevioraScanLine 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    will-change: transform, opacity;
+}
+
+.kreviora-pulse-dot {
+    animation: krevioraPulseDot 2.2s ease-in-out infinite;
+}
+
+.kreviora-grid-bg {
+    background-image:
+        linear-gradient(to right, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+    background-size: 48px 48px;
+}
+
+.kreviora-dark-grid-bg {
+    background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    background-size: 48px 48px;
+}
+
+/* Restrained editorial ambient wash using only approved KREVIORA Teal/Mint hues */
+.kreviora-hero-atmosphere {
+    background-image:
+        radial-gradient(560px circle at 74% 46%, rgba(34, 193, 181, 0.075), transparent 68%),
+        radial-gradient(420px circle at 88% 78%, rgba(126, 217, 171, 0.065), transparent 64%),
+        radial-gradient(360px circle at 54% 22%, rgba(15, 23, 42, 0.025), transparent 65%);
+}
+
+.kreviora-dark-atmosphere {
+    background-image:
+        radial-gradient(520px circle at 82% 20%, rgba(34, 193, 181, 0.14), transparent 65%),
+        radial-gradient(420px circle at 18% 85%, rgba(126, 217, 171, 0.10), transparent 62%);
+}
+
+.kreviora-reveal {
+    opacity: 0;
+    transform: translateY(22px);
+    transition:
+        opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kreviora-reveal.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* Smooth animated card hairline accent on hover */
+.kreviora-card-accent {
+    position: relative;
+}
+
+.kreviora-card-accent::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 2px;
+    background: linear-gradient(90deg, #22C1B5 0%, #7ED9AB 100%);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 2;
+    pointer-events: none;
+}
+
+.kreviora-card-accent:hover::before,
+.kreviora-card-accent:focus-visible::before {
+    transform: scaleX(1);
+}
+
+/* Smooth GPU-safe FAQ accordion */
+.kreviora-accordion-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+        grid-template-rows 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.24s ease-out;
+}
+
+.kreviora-accordion-panel[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+}
+
+.kreviora-accordion-inner {
+    overflow: hidden;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+    .kreviora-fade-up,
+    .kreviora-scale-in,
+    .kreviora-modal-enter,
+    .kreviora-delay-1,
+    .kreviora-delay-2,
+    .kreviora-delay-3,
+    .kreviora-delay-4,
+    .kreviora-delay-5,
+    .kreviora-delay-6,
+    .kreviora-float-a,
+    .kreviora-float-b,
+    .kreviora-float-c,
+    .kreviora-pulse-dot {
+        animation: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+    }
+    .kreviora-scan-line {
+        animation: none !important;
+        display: none !important;
+    }
+    .kreviora-reveal {
+        opacity: 1 !important;
+        transform: none !important;
+        transition: none !important;
+    }
+    .kreviora-accordion-panel,
+    .kreviora-card-accent::before {
+        transition: none !important;
+    }
 }
 
 /* Base Body Styles */

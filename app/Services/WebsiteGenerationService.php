@@ -13,15 +13,18 @@ class WebsiteGenerationService
     protected GeminiService $gemini;
     protected ImageClassificationService $classifier;
     protected WebsiteValidationService $validator;
+    protected CreativeDirectionService $creativeDirection;
 
     public function __construct(
         GeminiService $gemini,
         ?ImageClassificationService $classifier = null,
-        ?WebsiteValidationService $validator = null
+        ?WebsiteValidationService $validator = null,
+        ?CreativeDirectionService $creativeDirection = null
     ) {
         $this->gemini = $gemini;
         $this->classifier = $classifier ?? app(ImageClassificationService::class);
         $this->validator = $validator ?? app(WebsiteValidationService::class);
+        $this->creativeDirection = $creativeDirection ?? new CreativeDirectionService($this->gemini);
     }
 
     /**
@@ -45,6 +48,8 @@ class WebsiteGenerationService
      */
     public function generateWebsite(BusinessProject $project): array
     {
+        $start = microtime(true);
+        $this->gemini->resetTelemetry();
         $facts = $this->collectConfirmedFacts($project);
         $categoryKey = $this->detectCategoryKey($facts['category'] ?? $project->category ?? '');
         $eligibleSections = $this->getCategorySections($categoryKey, $facts, $project);
@@ -58,7 +63,14 @@ class WebsiteGenerationService
                 // Phase 4: AI output is only persisted when it survives the
                 // fact-integrity guard. Otherwise fall back to grounded synthesis.
                 if ($validated['is_valid']) {
-                    return $validated['data'];
+                    $result = $validated['data'];
+                    $result['generation_meta'] = [
+                        'engine' => 'gemini',
+                        'duration_ms' => (int) round((microtime(true) - $start) * 1000),
+                        'repairs_count' => count($validated['repairs_applied']),
+                        'ai_usage' => $this->gemini->getSessionTelemetry(),
+                    ];
+                    return $result;
                 }
 
                 Log::warning('AI section synthesis rejected by fact-integrity guard; using grounded fallback', [
@@ -71,8 +83,15 @@ class WebsiteGenerationService
         // Fallback to deterministic grounded synthesis
         $data = $this->deterministicSynthesis($project, $facts, $eligibleSections, $categoryKey);
         $validated = $this->validator->validateAndRepair($data, $project);
+        $result = $validated['data'];
+        $result['generation_meta'] = [
+            'engine' => 'deterministic',
+            'duration_ms' => (int) round((microtime(true) - $start) * 1000),
+            'repairs_count' => count($validated['repairs_applied']),
+            'ai_usage' => $this->gemini->getSessionTelemetry(),
+        ];
 
-        return $validated['data'];
+        return $result;
     }
 
     /**
@@ -90,7 +109,11 @@ class WebsiteGenerationService
             return 'dining';
         }
 
-        if (preg_match('/(salon|spa|dental|doctor|clinic|medical|law|legal|attorney|consult|clean|plumb|roof|auto|repair|mechanic|account|fitness|gym|design|studio|agency|service|architect|photo|media|tech)/i', $cat)) {
+        if (preg_match('/(manufactur|industrial|factory|machin|cnc|steel|fabricat|oem|precision\s*part|engineer)/i', $cat)) {
+            return 'manufacturing';
+        }
+
+        if (preg_match('/(salon|spa|dental|doctor|clinic|medical|law|legal|attorney|consult|clean|plumb|roof|auto|repair|mechanic|account|fitness|gym|design|studio|agency|service|architect|photo|media|tech|saas|software)/i', $cat)) {
             return 'service';
         }
 
@@ -374,7 +397,13 @@ class WebsiteGenerationService
     /**
      * Deterministic, zero-hallucination synthesis fallback.
      */
-    protected function deterministicSynthesis(BusinessProject $project, array $facts, array $eligibleSections, string $categoryKey): array
+    protected function deterministicSynthesis(
+        BusinessProject $project,
+        array $facts,
+        array $eligibleSections,
+        string $categoryKey,
+        bool $allowAiCreative = false
+    ): array
     {
         $name = $facts['name'] ?? $project->name;
         $city = $facts['city'] ?? $project->city;
@@ -454,7 +483,8 @@ class WebsiteGenerationService
 
         // Build Product Showcase & Offerings strictly from confirmed text,
         // sharing $usedAssetIds so no uploaded image is ever reused across sections.
-        $productShowcase = ($categoryKey === 'dining' || $categoryKey === 'retail')
+        $isBakery = $this->isBakeryBusiness($category, $name, $corpus);
+        $productShowcase = $isBakery
             ? $this->buildProductShowcase($name, $corpus, $organizedAssets['food_and_products'], $usedAssetIds)
             : null;
 
@@ -546,8 +576,24 @@ class WebsiteGenerationService
             }
         ));
 
+        // Determine creative direction & structured blueprint (AI when enabled, deterministic fallback otherwise)
+        $creative = $this->creativeDirection->determineCreativeDirection(
+            $project,
+            $facts,
+            $eligibleSections,
+            $categoryKey,
+            $organizedAssets,
+            $allowAiCreative
+        );
+
+        $blueprint = $creative['blueprint'];
+        $orderedSections = !empty($blueprint['section_order']) ? $blueprint['section_order'] : $eligibleSections;
+        $hero['cta_primary'] = $blueprint['cta_strategy']['primary_label'] ?? $hero['cta_primary'];
+
         return [
-            'sections' => $eligibleSections,
+            'blueprint' => $blueprint,
+            'business_profile' => $creative['business_profile'],
+            'sections' => $orderedSections,
             'hidden' => [],
             'brand_identity' => $brandIdentity,
             'hero' => $hero,
@@ -711,6 +757,14 @@ class WebsiteGenerationService
         return null;
     }
 
+    protected function isBakeryBusiness(string $category, string $name, string $corpus): bool
+    {
+        return (bool) preg_match(
+            '/\b(bakery|bakehouse|patisserie|boulangerie|breads?|khari|pastries|confectionery|sweets)\b/i',
+            "{$category} {$name} {$corpus}"
+        );
+    }
+
     /**
      * Build a product showcase strictly from the project's own confirmed
      * product text. Uses semantic image selection with negative filters to ensure
@@ -837,28 +891,63 @@ class WebsiteGenerationService
                 foreach (array_slice($decoded, 0, 6) as $idx => $item) {
                     if (empty($item['name'])) continue;
                     $badge = !empty($item['is_specialty']) ? 'Specialty' : (!empty($item['category']) ? $item['category'] : 'Popular');
-                    $priceStr = !empty($item['price']) ? ' · ' . $item['price'] : '';
+                    $rawPrice = isset($item['price']) ? trim((string) $item['price']) : '';
+                    $cleanPrice = ($rawPrice !== '' && !in_array(strtolower($rawPrice), ['null', 'n/a', 'na', 'none', 'nil', 'tbd', '-'], true))
+                        ? $rawPrice
+                        : null;
+                    $priceStr = $cleanPrice ? ' · ' . $cleanPrice : '';
                     $features = array_filter([
                         !empty($item['category']) ? $item['category'] : null,
-                        !empty($item['price']) ? $item['price'] : null,
+                        $cleanPrice,
                         !empty($item['is_specialty']) ? 'Signature' : null,
                     ]);
 
                     // Choose candidate pool based on business category
                     $candidatePool = match ($categoryKey) {
                         'lodging' => array_merge($roomAssets, $organizedAssets['facilities'] ?? []),
-                        'dining', 'retail' => $foodAssets,
+                        'dining' => array_merge($foodAssets, $organizedAssets['gallery'] ?? []),
+                        'retail' => array_merge($foodAssets, $organizedAssets['gallery'] ?? []),
                         default => array_merge(
+                            $foodAssets,
                             $organizedAssets['facilities'] ?? [],
                             $organizedAssets['gallery'] ?? [],
-                            $foodAssets,
+                            $organizedAssets['branches'] ?? [],
                             $roomAssets
                         ),
                     };
 
-                    $posKeywords = array_values(array_filter([$item['name'], $item['category'] ?? null, $item['desc'] ?? null]));
+                    $rawTextTokens = strtolower(trim(($item['name'] ?? '') . ' ' . ($item['category'] ?? '') . ' ' . ($item['desc'] ?? '')));
+                    $splitTokens = array_values(array_unique(array_filter(
+                        preg_split('/[^a-z0-9]+/i', $rawTextTokens) ?: [],
+                        fn ($t) => strlen($t) >= 3 && !in_array($t, ['and', 'for', 'the', 'with', 'from', 'core'], true)
+                    )));
+                    $posKeywords = array_values(array_unique(array_filter(array_merge(
+                        [$item['name'], $item['category'] ?? null],
+                        $splitTokens
+                    ))));
                     $negKeywords = [];
                     $prefSubCat = null;
+
+                    if ($categoryKey === 'manufacturing') {
+                        $posKeywords = array_merge($posKeywords, ['cnc', 'machined', 'metal', 'component', 'product', 'industrial', 'machinery']);
+                        $negKeywords = ['logo', 'founder', 'bread', 'cake'];
+                    } elseif ($categoryKey === 'service') {
+                        $posKeywords = array_merge($posKeywords, ['interior', 'exterior', 'studio', 'architecture', 'design', 'portfolio', 'gallery']);
+                        $negKeywords = ['logo', 'founder'];
+                    } elseif ($categoryKey === 'dining') {
+                        if (preg_match('/\b(bread|pav|loaf|sourdough|baguette)\b/i', $rawTextTokens)) {
+                            $negKeywords = ['cake', 'pastry', 'cookie', 'khari', 'muffin'];
+                            $prefSubCat = 'bread';
+                        } elseif (preg_match('/\b(cake|pastry|truffle|tart)\b/i', $rawTextTokens)) {
+                            $negKeywords = ['bread', 'pav', 'khari', 'rusk'];
+                            $prefSubCat = 'cake_pastry';
+                        } elseif (preg_match('/\b(croissant|khari|puff|danish)\b/i', $rawTextTokens)) {
+                            $negKeywords = ['bread', 'cake', 'cookie'];
+                            $prefSubCat = 'khari_toast';
+                        } else {
+                            $posKeywords = array_merge($posKeywords, ['food', 'dish', 'plate', 'dining', 'menu', 'restaurant', 'pasta']);
+                        }
+                    }
 
                     if ($categoryKey === 'lodging') {
                         $itemNameLower = strtolower($item['name'] . ' ' . ($item['desc'] ?? ''));
@@ -931,32 +1020,154 @@ class WebsiteGenerationService
             ];
         }
 
-        // 3. Dining / Bakery offerings with semantic non-duplicating matching
-        $breadMatch = $this->selectBestImage($foodAssets, ['bread', 'pav', 'loaf', 'buns'], ['cake', 'cookie', 'khari'], $usedAssetIds, 'bread');
-        $khariMatch = $this->selectBestImage($foodAssets, ['khari', 'toast', 'rusk', 'cookie'], ['cake', 'bread'], $usedAssetIds, 'khari_toast');
-        $cakeMatch = $this->selectBestImage($foodAssets, ['cake', 'pastry', 'truffle', 'gateau'], ['bread', 'khari', 'rusk'], $usedAssetIds, 'cake_pastry');
+        // 3. Bakery / Dining category (strictly gated — never leaks bakery items to studios, manufacturing, or services)
+        if ($categoryKey === 'dining') {
+            $isBakery = (bool) preg_match('/(bakery|bake|patisserie|bread|pastry|confection|boulangerie)/i', "{$category} " . ($facts['description'] ?? ''));
+
+            if ($isBakery) {
+                $breadMatch = $this->selectBestImage($foodAssets, ['bread', 'pav', 'loaf', 'buns'], ['cake', 'cookie', 'khari'], $usedAssetIds, 'bread');
+                $khariMatch = $this->selectBestImage($foodAssets, ['khari', 'toast', 'rusk', 'cookie'], ['cake', 'bread'], $usedAssetIds, 'khari_toast');
+                $cakeMatch = $this->selectBestImage($foodAssets, ['cake', 'pastry', 'truffle', 'gateau'], ['bread', 'khari', 'rusk'], $usedAssetIds, 'cake_pastry');
+
+                return [
+                    [
+                        'title' => 'Daily Fresh Breads & Pav',
+                        'desc' => "Baked fresh every morning in {$city}, including soft sandwich loaves, brown wheat breads, and traditional pav.",
+                        'badge' => 'Fresh Every Morning',
+                        'features' => ['Fresh Daily', 'Baked In-House'],
+                        'image' => $breadMatch['url'] ?? null,
+                    ],
+                    [
+                        'title' => 'Heritage Khari, Toast & Cookies',
+                        'desc' => 'Crispy maske khari, cardamom milk rusks, and handcrafted cookies made with traditional recipes.',
+                        'badge' => 'House Specialty',
+                        'features' => ['Multi-layered', 'Classic Recipes'],
+                        'image' => $khariMatch['url'] ?? null,
+                    ],
+                    [
+                        'title' => 'Celebration & Birthday Cakes',
+                        'desc' => 'Fresh-cream birthday cakes, chocolate truffles, and custom celebration orders.',
+                        'badge' => 'Custom Orders',
+                        'features' => ['Custom Designs', 'Made to Order'],
+                        'image' => $cakeMatch['url'] ?? null,
+                    ],
+                ];
+            }
+
+            $dishImg1 = $this->selectBestImage($foodAssets, ['food', 'dish', 'plate', 'dining', 'menu', 'pasta', 'starter', 'pizza'], [], $usedAssetIds);
+            $dishImg2 = $this->selectBestImage(
+                array_merge($foodAssets, $organizedAssets['gallery'] ?? [], $organizedAssets['branches'] ?? []),
+                ['beverage', 'drink', 'dessert', 'interior', 'dining', 'restaurant', 'food', 'table'],
+                [],
+                $usedAssetIds
+            );
+
+            return [
+                [
+                    'title' => 'House Signature Menu',
+                    'desc' => trim((string) ($facts['description'] ?? "Prepared fresh in {$city} with seasonal ingredients and careful kitchen craft.")),
+                    'badge' => 'Seasonal Menu',
+                    'features' => array_values(array_filter([$category ?: 'Dining', $city ?: null])),
+                    'image' => $dishImg1['url'] ?? null,
+                ],
+                [
+                    'title' => 'Dining Room & Specialties',
+                    'desc' => !empty($facts['operating_hours'])
+                        ? "Curated dishes and table hospitality during {$facts['operating_hours']}."
+                        : 'Curated dishes and welcoming table hospitality prepared to order.',
+                    'badge' => 'Hospitality',
+                    'features' => array_values(array_filter(['Prepared to Order', $city ?: null])),
+                    'image' => $dishImg2['url'] ?? null,
+                ],
+            ];
+        }
+
+        // 4. Manufacturing / Industrial capabilities (zero invented specs or certifications)
+        if ($categoryKey === 'manufacturing') {
+            $manufacturingPool = array_merge(
+                $foodAssets,
+                $organizedAssets['facilities'] ?? [],
+                $organizedAssets['gallery'] ?? [],
+                $organizedAssets['branches'] ?? []
+            );
+            $componentImg = $this->selectBestImage(
+                $manufacturingPool,
+                ['cnc', 'component', 'machined', 'product', 'metal', 'precision', 'alloy', 'part', 'equipment'],
+                ['logo', 'founder'],
+                $usedAssetIds
+            );
+            $facilityImg = $this->selectBestImage(
+                $manufacturingPool,
+                ['machining', 'factory', 'workshop', 'facility', 'interior', 'gallery', 'production', 'industrial'],
+                ['logo', 'founder'],
+                $usedAssetIds
+            );
+            $catLabel = $category ?: 'Precision Manufacturing';
+
+            return [
+                [
+                    'title' => "{$catLabel} Capabilities",
+                    'desc' => !empty($facts['description'])
+                        ? $facts['description']
+                        : "Structured production and industrial fabrication capabilities in {$city}.",
+                    'badge' => 'Core Capability',
+                    'features' => array_values(array_filter([$catLabel, $city ?: null])),
+                    'image' => $componentImg['url'] ?? $facilityImg['url'] ?? null,
+                ],
+                [
+                    'title' => 'Production Inquiries & Quotes',
+                    'desc' => !empty($facts['phone'])
+                        ? "Direct project coordination and requirement reviews via {$facts['phone']}."
+                        : 'Direct engineering coordination, batch scheduling, and project quote reviews.',
+                    'badge' => 'Direct Consultation',
+                    'features' => ['Requirement Review', 'Project Quotes'],
+                    'image' => ($componentImg && $facilityImg && $facilityImg['url'] !== $componentImg['url'])
+                        ? $facilityImg['url']
+                        : null,
+                ],
+            ];
+        }
+
+        // 5. Service, Retail, Design Studio & General businesses (strictly grounded, zero bakery/price invention)
+        $servicePool = array_merge(
+            $foodAssets,
+            $organizedAssets['facilities'] ?? [],
+            $organizedAssets['gallery'] ?? [],
+            $organizedAssets['branches'] ?? []
+        );
+        $serviceImg1 = $this->selectBestImage(
+            $servicePool,
+            ['studio', 'interior', 'exterior', 'design', 'portfolio', 'architecture', 'service', 'workspace', 'product', 'showcase', 'business'],
+            ['logo', 'founder'],
+            $usedAssetIds
+        );
+        $serviceImg2 = $this->selectBestImage(
+            $servicePool,
+            ['consultation', 'interior', 'exterior', 'studio', 'project', 'workspace', 'gallery', 'facility'],
+            ['logo', 'founder'],
+            $usedAssetIds
+        );
+        $cleanCategory = $category && $category !== 'Local business' ? $category : 'Core Offerings';
+        $cityNote = $city ? " in {$city}" : '';
 
         return [
             [
-                'title' => 'Daily Fresh Breads & Pav',
-                'desc' => "Baked fresh at 6:00 AM every morning in {$city}, including soft sandwich loaves, brown wheat breads, and traditional Kolhapuri pav.",
-                'badge' => 'Fresh Every Morning',
-                'features' => ['100% Pure Vegetarian', 'Baked Daily at 6 AM', 'Zero Artificial Preservatives'],
-                'image' => $breadMatch['url'] ?? null,
+                'title' => $cleanCategory,
+                'desc' => !empty($facts['description'])
+                    ? $facts['description']
+                    : "Dedicated {$cleanCategory} tailored to client requirements{$cityNote}.",
+                'badge' => 'Primary Service',
+                'features' => array_values(array_filter([$cleanCategory, $city ?: null])),
+                'image' => $serviceImg1['url'] ?? null,
             ],
             [
-                'title' => 'Heritage Khari, Toast & Cookies',
-                'desc' => "Melt-in-mouth maske khari, aromatic cardamom milk rusks, and handmade nankhatai cookies made with traditional family recipes.",
-                'badge' => 'Heritage Specialty',
-                'features' => ['Crispy & Multi-layered', 'Eggless Options', 'Pure Butter & Ghee'],
-                'image' => $khariMatch['url'] ?? null,
-            ],
-            [
-                'title' => 'Celebration & Birthday Cakes',
-                'desc' => "Artisanal fresh-cream birthday cakes, chocolate truffles, and customized celebration designs prepared for your special occasions.",
-                'badge' => 'Custom Orders Welcome',
-                'features' => ['Same-Day Availability', 'Custom Themes & Photo Cakes', '100% Eggless Variants'],
-                'image' => $cakeMatch['url'] ?? null,
+                'title' => 'Client Consultation & Inquiries',
+                'desc' => !empty($facts['phone'])
+                    ? "Connect directly at {$facts['phone']} to discuss project scope, timelines, and availability."
+                    : "Get in touch to discuss your project requirements, scope, and scheduling.",
+                'badge' => 'Direct Inquiry',
+                'features' => ['Direct Consultation', 'Verified Contact'],
+                'image' => $serviceImg2['url'] ?? null,
             ],
         ];
     }
@@ -1092,7 +1303,7 @@ class WebsiteGenerationService
         // into the system-instruction channel. This prevents prompt injection from
         // malicious content embedded in uploaded files or scraped webpages.
         $systemPrompt = <<<SYS
-You are VerityWeb's Grounded Website Synthesis Engine.
+You are KREVIORA's Grounded Website Synthesis Engine.
 Your highest imperative is: NEVER INVENT BUSINESS FACTS.
 - Ground all copy strictly in the provided confirmed facts.
 - Do NOT invent fake customer testimonials, unverified awards, or fake branches.
@@ -1115,13 +1326,32 @@ SYS;
             $sanitizedEvidenceBlocks .= DocumentProcessingService::sanitizeExternalContent($text, $fileName) . "\n\n";
         }
 
+        // Include analyzed visual inventory metadata (labels & descriptions only, never raw base64 or internal paths)
+        $assetSummaries = $project->evidences()
+            ->where('file_type', 'image')
+            ->get()
+            ->filter(fn ($ev) => ($ev->metadata['is_usable'] ?? true) !== false)
+            ->map(fn ($ev) => [
+                'id' => $ev->id,
+                'category' => $ev->metadata['category'] ?? 'gallery',
+                'sub_category' => $ev->metadata['sub_category'] ?? null,
+                'label' => $ev->metadata['label'] ?? $ev->file_name,
+                'visual_description' => $ev->metadata['visual_description'] ?? null,
+            ])
+            ->values()
+            ->all();
+
         $factsJson = json_encode($facts, JSON_PRETTY_PRINT);
+        $assetsJson = !empty($assetSummaries) ? json_encode($assetSummaries, JSON_PRETTY_PRINT) : '[]';
 
         $userPrompt = <<<PROMPT
 Synthesize website section content for this business:
 Category Key: {$categoryKey}
 Confirmed Facts (owner-verified, trusted):
 {$factsJson}
+
+Analyzed Image Inventory (authentic visual subjects):
+{$assetsJson}
 
 PROMPT;
 
@@ -1139,7 +1369,10 @@ Return a valid JSON object matching this structure:
     "hero_badge": "Locality or heritage badge",
     "cta": "Call to action label",
     "story_title": "About section title",
-    "story_body": "Polished, evocative 2-paragraph overview grounded in the business history and description"
+    "story_body": "Polished, evocative 2-paragraph overview grounded in the business history, uploaded source documents, and description",
+    "offerings": [
+        {"title": "Offering or capability name grounded in facts/documents", "desc": "Concise grounded description without invented prices", "badge": "Short category label"}
+    ]
 }
 PROMPT;
 
@@ -1148,31 +1381,60 @@ PROMPT;
             return null;
         }
 
-        $baseline = $this->deterministicSynthesis($project, $facts, $eligibleSections, $categoryKey);
+        $baseline = $this->deterministicSynthesis($project, $facts, $eligibleSections, $categoryKey, true);
 
         if (!empty($result['headline'])) {
-            $baseline['hero']['heading'] = $result['headline'];
-            $baseline['headline'] = $result['headline'];
+            $cleanHeadline = trim(strip_tags((string) $result['headline']));
+            $baseline['hero']['heading'] = $cleanHeadline;
+            $baseline['headline'] = $cleanHeadline;
         }
         if (!empty($result['subheadline'])) {
-            $baseline['hero']['subheading'] = $result['subheadline'];
-            $baseline['subheadline'] = $result['subheadline'];
+            $cleanSub = trim(strip_tags((string) $result['subheadline']));
+            $baseline['hero']['subheading'] = $cleanSub;
+            $baseline['subheadline'] = $cleanSub;
         }
         if (!empty($result['hero_badge'])) {
-            $baseline['hero']['hero_badge'] = $result['hero_badge'];
-            $baseline['hero_badge'] = $result['hero_badge'];
+            $cleanBadge = trim(strip_tags((string) $result['hero_badge']));
+            $baseline['hero']['hero_badge'] = $cleanBadge;
+            $baseline['hero_badge'] = $cleanBadge;
         }
         if (!empty($result['cta'])) {
-            $baseline['hero']['cta_primary'] = $result['cta'];
-            $baseline['cta'] = $result['cta'];
+            $cleanCta = trim(strip_tags((string) $result['cta']));
+            $baseline['hero']['cta_primary'] = $cleanCta;
+            $baseline['cta'] = $cleanCta;
         }
         if (!empty($result['story_title'])) {
-            $baseline['about']['heading'] = $result['story_title'];
-            $baseline['story_title'] = $result['story_title'];
+            $cleanStoryTitle = trim(strip_tags((string) $result['story_title']));
+            $baseline['about']['heading'] = $cleanStoryTitle;
+            $baseline['story_title'] = $cleanStoryTitle;
         }
         if (!empty($result['story_body'])) {
-            $baseline['about']['story_body'] = $result['story_body'];
-            $baseline['story_body'] = $result['story_body'];
+            $cleanStoryBody = trim(strip_tags((string) $result['story_body']));
+            $baseline['about']['story_body'] = $cleanStoryBody;
+            $baseline['story_body'] = $cleanStoryBody;
+        }
+        if (!empty($result['offerings']) && is_array($result['offerings'])) {
+            $existingOfferings = $baseline['offerings'] ?? [];
+            $mergedOfferings = [];
+            foreach (array_slice($result['offerings'], 0, 6) as $idx => $item) {
+                if (!is_array($item) || empty($item['title'])) {
+                    continue;
+                }
+                $fallbackItem = $existingOfferings[$idx] ?? [];
+                $mergedOfferings[] = [
+                    'title' => trim(strip_tags((string) $item['title'])),
+                    'desc' => trim(strip_tags((string) ($item['desc'] ?? ($fallbackItem['desc'] ?? '')))),
+                    'badge' => !empty($item['badge'])
+                        ? trim(strip_tags((string) $item['badge']))
+                        : ($fallbackItem['badge'] ?? null),
+                    'features' => $fallbackItem['features'] ?? [],
+                    'image' => $fallbackItem['image'] ?? null,
+                ];
+            }
+            if (!empty($mergedOfferings)) {
+                $baseline['offerings'] = $mergedOfferings;
+                $baseline['services'] = array_map(fn ($o) => ['title' => $o['title'], 'desc' => $o['desc']], $mergedOfferings);
+            }
         }
 
         return $baseline;
