@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: verityweb
+    name: kreviora
     env: docker
     plan: free
     region: oregon
@@ -8,7 +8,7 @@ services:
     healthCheckPath: /up
     envVars:
       - key: APP_NAME
-        value: VerityWeb
+        value: KREVIORA
       - key: APP_ENV
         value: production
       - key: APP_DEBUG
@@ -16,7 +16,7 @@ services:
       - key: APP_KEY
         generateValue: true
       - key: APP_URL
-        value: https://verityweb.onrender.com
+        value: https://kreviora.onrender.com
       - key: DB_CONNECTION
         value: pgsql
       - key: DB_URL
@@ -40,8 +40,14 @@ services:
       - key: LOG_LEVEL
         value: info
       - key: VITE_APP_NAME
-        value: VerityWeb
+        value: KREVIORA
       - key: GEMINI_API_KEY
         sync: false # Set in Render dashboard using Google AI Studio key
       - key: GEMINI_MODEL
-        value: gemini-1.5-flash
+        value: gemini-flash-lite-latest
+      - key: GEMINI_TIMEOUT
+        value: "30"
+      - key: KREVIORA_SUBDOMAIN_ROUTING
+        value: "false"
+      - key: KREVIORA_CUSTOM_DOMAIN_SSL_MANAGED
+        value: "false"
