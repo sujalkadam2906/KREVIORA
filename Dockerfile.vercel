@@ -1,0 +1,83 @@
+# ==========================================
+# Stage 1: Build Frontend Assets (Vite)
+# ==========================================
+FROM node:20-alpine AS frontend
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci
+
+COPY . .
+RUN npm run build
+
+# ==========================================
+# Stage 2: FrankenPHP (PHP 8.3 Alpine)
+# Vercel Docker + Laravel Production Target
+# ==========================================
+FROM dunglas/frankenphp:php8.3-alpine
+
+# Install system dependencies & optional PDF tools
+RUN apk add --no-cache \
+    curl \
+    libpng-dev \
+    libzip-dev \
+    postgresql-dev \
+    icu-dev \
+    oniguruma-dev \
+    git \
+    unzip \
+    poppler-utils
+
+# Install required PHP extensions for Laravel 13 & PostgreSQL (Supabase)
+RUN install-php-extensions \
+    pdo \
+    pdo_pgsql \
+    pgsql \
+    mbstring \
+    zip \
+    bcmath \
+    intl \
+    fileinfo \
+    opcache
+
+# Apply shared KREVIORA PHP runtime settings (upload limits, memory, timeouts)
+COPY docker/verityweb.ini /usr/local/etc/php/conf.d/kreviora.ini
+
+# Install Composer
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+WORKDIR /app
+
+# Copy application source
+COPY . /app
+
+# Copy compiled Vite assets from Stage 1
+COPY --from=frontend /app/public/build /app/public/build
+
+# Install PHP production dependencies
+RUN composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+
+# Copy FrankenPHP Caddyfile and controlled startup entrypoint (no auto-migrate on boot)
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY docker/entrypoint.vercel.sh /usr/local/bin/entrypoint.vercel.sh
+RUN chmod +x /usr/local/bin/entrypoint.vercel.sh
+
+# Ensure writable Laravel directories exist
+RUN mkdir -p \
+        /app/storage/framework/cache/data \
+        /app/storage/framework/sessions \
+        /app/storage/framework/views \
+        /app/storage/app/private \
+        /app/storage/logs \
+        /app/bootstrap/cache \
+    && chown -R www-data:www-data /app/storage /app/bootstrap/cache \
+    && chmod -R 775 /app/storage /app/bootstrap/cache
+
+# Default port for Vercel container runtime
+ENV PORT=80
+ENV SERVER_NAME=":80"
+
+EXPOSE 80 8080 10000
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.vercel.sh"]

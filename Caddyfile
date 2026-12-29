@@ -1,0 +1,28 @@
+{
+    auto_https off
+    frankenphp
+    order php_server before file_server
+}
+
+:{$PORT:80} {
+    root * /app/public
+
+    encode zstd br gzip
+
+    header {
+        X-Frame-Options "SAMEORIGIN"
+        X-Content-Type-Options "nosniff"
+        -X-Powered-By
+    }
+
+    # Block dotfiles (.env, .git, etc.)
+    @dotfiles path /.*
+    respond @dotfiles 404
+
+    # Allow large multi-file uploads matching PHP runtime config
+    request_body {
+        max_size 200MB
+    }
+
+    php_server
+}
