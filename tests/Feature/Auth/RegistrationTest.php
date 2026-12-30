@@ -28,4 +28,20 @@ class RegistrationTest extends TestCase
         $this->assertAuthenticated();
         $response->assertRedirect(route('dashboard', absolute: false));
     }
+
+    public function test_registration_normalizes_mixed_case_and_whitespace_padded_email(): void
+    {
+        $response = $this->post('/register', [
+            'name' => 'Normalized User',
+            'email' => '  NewUser@Example.COM  ',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+        ]);
+
+        $this->assertAuthenticated();
+        $response->assertRedirect(route('dashboard', absolute: false));
+        $this->assertDatabaseHas('users', [
+            'email' => 'newuser@example.com',
+        ]);
+    }
 }
