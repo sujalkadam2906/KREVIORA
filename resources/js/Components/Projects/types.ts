@@ -61,6 +61,13 @@ export interface CreateProps {
     project?: CreateProjectPayload;
     existingFiles?: SavedEvidence[];
     uploadLimits?: UploadLimits;
+    projectAllowance?: {
+        allowed: boolean;
+        reason?: string | null;
+        limit?: number | null;
+        used?: number;
+        unlimited?: boolean;
+    };
     isEditing?: boolean;
 }
 

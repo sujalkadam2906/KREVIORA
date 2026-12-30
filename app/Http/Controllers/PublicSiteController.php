@@ -6,6 +6,7 @@ use App\Models\BusinessProject;
 use App\Models\ProjectSlugRedirect;
 use App\Services\PublishingService;
 use App\Services\SeoService;
+use App\Services\WorkspaceService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -96,10 +97,10 @@ class PublicSiteController extends Controller
     {
         $project = BusinessProject::where('slug', $slug)->firstOrFail();
 
-        // Allow access if published, or if the authenticated user is the owner
+        // Allow access if published, or if the authenticated user belongs to the owning workspace
         if (!$project->is_published) {
             $user = auth()->user();
-            if (!$user || $user->id !== $project->user_id) {
+            if (!$user || !app(WorkspaceService::class)->canAccessProject($user, $project, 'view')) {
                 abort(404, 'Project is not published.');
             }
         }

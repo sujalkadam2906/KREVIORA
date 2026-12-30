@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\EntitlementDeniedException;
+use App\Exceptions\InsufficientCreditsException;
 use App\Models\BusinessEvidence;
 use App\Models\BusinessFact;
 use App\Models\BusinessProject;
 use App\Models\CustomDomain;
 use App\Models\SitePage;
+use App\Models\Workspace;
 use App\Services\BusinessIntelligenceService;
 use App\Services\CreativeDirectionService;
+use App\Services\CreditLedgerService;
 use App\Services\DesignBlueprintSchema;
 use App\Services\DocumentProcessingService;
 use App\Services\DomainManagementService;
+use App\Services\EntitlementService;
 use App\Services\FactExtractionService;
 use App\Services\GeminiService;
 use App\Services\PublishingService;
@@ -19,6 +24,7 @@ use App\Services\SeoService;
 use App\Services\SourceResearchService;
 use App\Services\WebsiteGenerationService;
 use App\Services\WebsiteValidationService;
+use App\Services\WorkspaceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -154,8 +160,9 @@ class ProjectController extends Controller
             'string',
             'max:1000',
             function ($attribute, $value, $fail) use ($sourceService) {
-                if (!empty($value)) {
-                    $safety = $sourceService->validateUrlSafety($value);
+                if (!empty(trim((string) $value))) {
+                    $normalized = $sourceService->normalizeUrl((string) $value);
+                    $safety = $sourceService->validateUrlSafety($normalized);
                     if (!$safety['safe']) {
                         $fail("The link [{$value}] is invalid or unsafe: {$safety['reason']}");
                     }
@@ -169,10 +176,13 @@ class ProjectController extends Controller
         return ['nullable', 'file', 'max:' . self::APP_MAX_FILE_KB, 'mimes:pdf,jpg,jpeg,png,webp'];
     }
 
-    public function create(): Response
+    public function create(Request $request, WorkspaceService $workspaces, EntitlementService $entitlements): Response
     {
+        $workspace = $workspaces->resolveCurrentWorkspace($request->user());
+
         return Inertia::render('Projects/Create', [
             'uploadLimits' => $this->getEffectiveUploadLimits(),
+            'projectAllowance' => $entitlements->check($workspace, 'create_project'),
         ]);
     }
 
@@ -181,8 +191,19 @@ class ProjectController extends Controller
         DocumentProcessingService $docService,
         SourceResearchService $sourceService,
         FactExtractionService $factService,
-        WebsiteGenerationService $generationService
+        WebsiteGenerationService $generationService,
+        WorkspaceService $workspaces,
+        EntitlementService $entitlements,
+        CreditLedgerService $ledger
     ): RedirectResponse {
+        $workspace = $workspaces->resolveCurrentWorkspace($request->user());
+
+        try {
+            $entitlements->assert($workspace, 'create_project');
+        } catch (EntitlementDeniedException $e) {
+            return back()->withErrors(['plan' => $e->getMessage()])->withInput();
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'city' => ['required', 'string', 'max:255'],
@@ -221,10 +242,14 @@ class ProjectController extends Controller
 
         $warnings = [];
 
-        $project = DB::transaction(function () use ($request, $validated, $slug, $onboardingMode, $profileData, $preferredTheme, $docService, $sourceService, $factService, $generationService, &$warnings) {
-            $links = array_values(array_filter(array_map('trim', $validated['links'] ?? [])));
+        $project = DB::transaction(function () use ($request, $workspace, $validated, $slug, $onboardingMode, $profileData, $preferredTheme, $docService, $sourceService, $factService, $generationService, &$warnings) {
+            $links = array_values(array_map(
+                fn ($l) => $sourceService->normalizeUrl((string) $l),
+                array_filter(array_map('trim', $validated['links'] ?? []))
+            ));
 
             $project = $request->user()->projects()->create([
+                'workspace_id' => $workspace->id,
                 'name' => $validated['name'],
                 'city' => $validated['city'],
                 'category' => $validated['category'] ?? 'Local business',
@@ -266,12 +291,6 @@ class ProjectController extends Controller
                                         'source' => $originalName,
                                         'type' => 'needs_ocr',
                                         'message' => "\"{$originalName}\" appears to be a scanned/image-only PDF and needs OCR before text facts can be extracted.",
-                                    ];
-                                } elseif ($evidence->status === 'corrupted_image') {
-                                    $warnings[] = [
-                                        'source' => $originalName,
-                                        'type' => 'processing_failed',
-                                        'message' => "\"{$originalName}\" could not be read as a valid image and was skipped.",
                                     ];
                                 } elseif ($evidence->status === 'corrupted_image') {
                                     $warnings[] = [
@@ -362,7 +381,7 @@ class ProjectController extends Controller
 
     public function editIntake(Request $request, BusinessProject $project): Response
     {
-        $this->authorizeOwner($request, $project);
+        $this->authorizeOwner($request, $project, 'view');
 
         $themeSettings = is_array($project->theme_settings) ? $project->theme_settings : [];
         $profileData = is_array($project->profile_data) ? $project->profile_data : [];
@@ -399,7 +418,9 @@ class ProjectController extends Controller
         Request $request,
         DocumentProcessingService $docService,
         SourceResearchService $sourceService,
-        FactExtractionService $factService
+        FactExtractionService $factService,
+        WorkspaceService $workspaces,
+        EntitlementService $entitlements
     ): JsonResponse {
         $validated = $request->validate([
             'project_id' => ['nullable', 'integer'],
@@ -424,9 +445,14 @@ class ProjectController extends Controller
 
         $project = null;
         if ($projectId) {
-            $project = BusinessProject::where('id', $projectId)
-                ->where('user_id', $user->id)
-                ->first();
+            $project = BusinessProject::find($projectId);
+            if (!$project) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Draft project could not be found. Please refresh and try again.',
+                ], 404);
+            }
+            $this->authorizeOwner($request, $project);
         }
 
         $name = trim((string) ($validated['name'] ?? ''));
@@ -442,10 +468,23 @@ class ProjectController extends Controller
         }
 
         $cleanLinks = $request->has('links')
-            ? array_values(array_filter(array_map('trim', $validated['links'] ?? []), fn ($l) => $l !== ''))
+            ? array_values(array_map(
+                fn ($l) => $sourceService->normalizeUrl((string) $l),
+                array_filter(array_map('trim', $validated['links'] ?? []), fn ($l) => $l !== '')
+            ))
             : null;
 
         if (!$project) {
+            $workspace = $workspaces->resolveCurrentWorkspace($user);
+            try {
+                $entitlements->assert($workspace, 'create_project');
+            } catch (EntitlementDeniedException $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 403);
+            }
+
             $baseSlug = Str::slug($name ?: 'draft-' . Str::random(6));
             $slug = $baseSlug ?: ('draft-' . Str::random(6));
             $counter = 1;
@@ -456,6 +495,7 @@ class ProjectController extends Controller
 
             $project = BusinessProject::create([
                 'user_id' => $user->id,
+                'workspace_id' => $workspace->id,
                 'name' => $name ?: 'Untitled Draft',
                 'city' => $city ?: 'Unspecified',
                 'category' => $validated['category'] ?? null,
@@ -593,7 +633,10 @@ class ProjectController extends Controller
         $warnings = [];
 
         DB::transaction(function () use ($request, $project, $validated, $docService, $sourceService, $factService, &$warnings) {
-            $links = array_values(array_filter(array_map('trim', $validated['links'] ?? [])));
+            $links = array_values(array_map(
+                fn ($l) => $sourceService->normalizeUrl((string) $l),
+                array_filter(array_map('trim', $validated['links'] ?? []))
+            ));
             $onboardingMode = $validated['onboarding_mode'] ?? $project->onboarding_mode ?? 'hybrid';
             $rawProfile = $validated['profile_data'] ?? null;
             $profileData = is_string($rawProfile) ? json_decode($rawProfile, true) : (is_array($rawProfile) ? $rawProfile : $project->profile_data);
@@ -714,7 +757,7 @@ class ProjectController extends Controller
         FactExtractionService $factService,
         BusinessIntelligenceService $intelligenceService
     ): Response {
-        $this->authorizeOwner($request, $project);
+        $this->authorizeOwner($request, $project, 'view');
 
         $project->load(['facts.evidence', 'facts.conflictingFact', 'evidences']);
 
@@ -951,16 +994,38 @@ class ProjectController extends Controller
 
     public function generation(Request $request, BusinessProject $project): Response
     {
-        $this->authorizeOwner($request, $project);
+        $this->authorizeOwner($request, $project, 'view');
 
         return Inertia::render('Projects/Generation', [
             'project' => $project,
         ]);
     }
 
-    public function generateSite(Request $request, BusinessProject $project, WebsiteGenerationService $generationService): RedirectResponse
-    {
-        $this->authorizeOwner($request, $project);
+    public function generateSite(
+        Request $request,
+        BusinessProject $project,
+        WebsiteGenerationService $generationService,
+        WorkspaceService $workspaces,
+        EntitlementService $entitlements,
+        CreditLedgerService $ledger
+    ): RedirectResponse {
+        $this->authorizeOwner($request, $project, 'edit');
+
+        $workspace = $project->workspace ?? $workspaces->resolveCurrentWorkspace($request->user());
+
+        try {
+            $entitlements->assert($workspace, 'ai_generation');
+            $idempotencyKey = (string) ($request->input('idempotency_key') ?: 'gen:' . $workspace->id . ':' . $project->id . ':' . Str::uuid());
+            $reservation = $ledger->reserve(
+                $workspace,
+                'website_generation',
+                $idempotencyKey,
+                $request->user(),
+                $project
+            );
+        } catch (EntitlementDeniedException|InsufficientCreditsException $e) {
+            return back()->withErrors(['generation' => $e->getMessage()]);
+        }
 
         // Preserve snapshot of existing data so a generation failure never overwrites valid content.
         $previousSectionsData = $project->sections_data;
@@ -984,8 +1049,13 @@ class ProjectController extends Controller
             $project->status = 'ready_to_edit';
             $project->save();
 
+            $ledger->settle($reservation, [
+                'engine' => $generated['engine'] ?? 'deterministic',
+            ]);
+
             return redirect()->route('projects.editor', $project->id);
         } catch (\Throwable $e) {
+            $ledger->release($reservation, 'generation_failed');
             Log::error('Website generation failed for project ' . $project->id . ': ' . $e->getMessage());
 
             // Restore previous data — never leave the project in a broken state.
@@ -996,7 +1066,7 @@ class ProjectController extends Controller
 
             return back()->withErrors([
                 'generation' => 'Website generation failed: ' . $e->getMessage()
-                    . ' Your existing project data has been preserved. Please try again.',
+                    . ' Any reserved credits were refunded and your existing project data has been preserved.',
             ]);
         }
     }
@@ -1008,7 +1078,7 @@ class ProjectController extends Controller
         WebsiteValidationService $validator,
         PublishingService $publishing
     ): Response {
-        $this->authorizeOwner($request, $project);
+        $this->authorizeOwner($request, $project, 'view');
 
         $imageAssets = $project->evidences()
             ->where('file_type', 'image')
@@ -1148,46 +1218,90 @@ class ProjectController extends Controller
         BusinessProject $project,
         GeminiService $gemini,
         WebsiteGenerationService $generationService,
-        WebsiteValidationService $validator
+        WebsiteValidationService $validator,
+        WorkspaceService $workspaces,
+        EntitlementService $entitlements,
+        CreditLedgerService $ledger
     ): JsonResponse {
-        $this->authorizeOwner($request, $project);
+        $this->authorizeOwner($request, $project, 'edit');
 
         $validated = $request->validate([
             'section_name' => ['required', 'string', 'max:100'],
             'prompt' => ['required', 'string', 'max:500'],
             'target_element' => ['nullable', 'string', 'max:60'],
             'current_sections_data' => ['nullable', 'array'],
+            'idempotency_key' => ['nullable', 'string', 'max:150'],
         ]);
+
+        $workspace = $project->workspace ?? $workspaces->resolveCurrentWorkspace($request->user());
+
+        try {
+            $entitlements->assert($workspace, 'ai_generation');
+            $idempotencyKey = (string) ($validated['idempotency_key'] ?? ('regen:' . $workspace->id . ':' . $project->id . ':' . Str::uuid()));
+            $reservation = $ledger->reserve(
+                $workspace,
+                'section_regeneration',
+                $idempotencyKey,
+                $request->user(),
+                $project,
+                null,
+                ['section_name' => $validated['section_name']]
+            );
+        } catch (EntitlementDeniedException $e) {
+            return response()->json([
+                'success' => false,
+                'code' => 'entitlement_denied',
+                'message' => $e->getMessage(),
+            ], 403);
+        } catch (InsufficientCreditsException $e) {
+            return response()->json([
+                'success' => false,
+                'code' => 'insufficient_credits',
+                'message' => $e->getMessage(),
+            ], 402);
+        }
 
         $started = microtime(true);
         $gemini->resetTelemetry();
 
-        $facts = $generationService->collectConfirmedFacts($project);
-        $currentSections = $validated['current_sections_data'] ?? $project->sections_data ?? [];
+        try {
+            $facts = $generationService->collectConfirmedFacts($project);
+            $currentSections = $validated['current_sections_data'] ?? $project->sections_data ?? [];
 
-        $updated = $gemini->regenerateSection(
-            $validated['section_name'],
-            $currentSections,
-            $facts,
-            $validated['prompt'],
-            $validated['target_element'] ?? null
-        );
+            $updated = $gemini->regenerateSection(
+                $validated['section_name'],
+                $currentSections,
+                $facts,
+                $validated['prompt'],
+                $validated['target_element'] ?? null
+            );
 
-        $repaired = $validator->validateAndRepair($updated, $project);
-        $cleanSections = $repaired['data'];
+            $repaired = $validator->validateAndRepair($updated, $project);
+            $cleanSections = $repaired['data'];
 
-        $project->sections_data = $cleanSections;
-        $project->save();
+            $project->sections_data = $cleanSections;
+            $project->save();
 
-        return response()->json([
-            'success' => true,
-            'sections_data' => $cleanSections,
-            'qualityReport' => $validator->evaluateQuality($cleanSections, $project),
-            'ai_used' => $gemini->isConfigured(),
-            'duration_ms' => (int) round((microtime(true) - $started) * 1000),
-            'ai_usage' => $gemini->getSessionTelemetry(),
-            'suggestion' => "Applied update to {$validated['section_name']}. You can undo anytime.",
-        ]);
+            $telemetry = $gemini->getSessionTelemetry();
+            $ledger->settle($reservation, [
+                'section_name' => $validated['section_name'],
+                'ai_used' => $gemini->isConfigured(),
+                'total_tokens' => $telemetry['total_tokens'] ?? 0,
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'sections_data' => $cleanSections,
+                'qualityReport' => $validator->evaluateQuality($cleanSections, $project),
+                'ai_used' => $gemini->isConfigured(),
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+                'ai_usage' => $telemetry,
+                'suggestion' => "Applied update to {$validated['section_name']}. You can undo anytime.",
+            ]);
+        } catch (\Throwable $e) {
+            $ledger->release($reservation, 'section_regeneration_failed');
+            throw $e;
+        }
     }
 
     public function publish(
@@ -1196,7 +1310,7 @@ class ProjectController extends Controller
         PublishingService $publishing,
         DomainManagementService $domainService
     ): Response {
-        $this->authorizeOwner($request, $project);
+        $this->authorizeOwner($request, $project, 'view');
 
         $pages = $publishing->ensureProjectPages($project)
             ->map(fn (SitePage $p) => $publishing->serializePage($p))
@@ -1256,9 +1370,21 @@ class ProjectController extends Controller
         ]);
     }
 
-    public function publishSite(Request $request, BusinessProject $project, PublishingService $publishing): RedirectResponse
-    {
-        $this->authorizeOwner($request, $project);
+    public function publishSite(
+        Request $request,
+        BusinessProject $project,
+        PublishingService $publishing,
+        WorkspaceService $workspaces,
+        EntitlementService $entitlements
+    ): RedirectResponse {
+        $this->authorizeOwner($request, $project, 'publish');
+
+        $workspace = $project->workspace ?? $workspaces->resolveCurrentWorkspace($request->user());
+        try {
+            $entitlements->assert($workspace, 'publish_site', ['project' => $project]);
+        } catch (EntitlementDeniedException $e) {
+            return back()->withErrors(['slug' => $e->getMessage()]);
+        }
 
         $validated = $request->validate([
             'slug' => ['required', 'string', 'max:150', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/'],
@@ -1413,9 +1539,21 @@ class ProjectController extends Controller
         return back()->with('success', 'Page deleted.');
     }
 
-    public function storeDomain(Request $request, BusinessProject $project, DomainManagementService $domains): RedirectResponse
-    {
-        $this->authorizeOwner($request, $project);
+    public function storeDomain(
+        Request $request,
+        BusinessProject $project,
+        DomainManagementService $domains,
+        WorkspaceService $workspaces,
+        EntitlementService $entitlements
+    ): RedirectResponse {
+        $this->authorizeOwner($request, $project, 'publish');
+
+        $workspace = $project->workspace ?? $workspaces->resolveCurrentWorkspace($request->user());
+        try {
+            $entitlements->assert($workspace, 'add_custom_domain', ['project' => $project]);
+        } catch (EntitlementDeniedException $e) {
+            return back()->withErrors(['domain' => $e->getMessage()]);
+        }
 
         $validated = $request->validate([
             'domain' => ['required', 'string', 'max:253'],
@@ -1484,11 +1622,24 @@ class ProjectController extends Controller
         return back()->with('success', 'Custom domain removed.');
     }
 
-    public function duplicate(Request $request, BusinessProject $project): RedirectResponse
-    {
-        $this->authorizeOwner($request, $project);
+    public function duplicate(
+        Request $request,
+        BusinessProject $project,
+        WorkspaceService $workspaces,
+        EntitlementService $entitlements
+    ): RedirectResponse {
+        $this->authorizeOwner($request, $project, 'edit');
+
+        $workspace = $project->workspace ?? $workspaces->resolveCurrentWorkspace($request->user());
+        try {
+            $entitlements->assert($workspace, 'create_project');
+        } catch (EntitlementDeniedException $e) {
+            return back()->withErrors(['plan' => $e->getMessage()]);
+        }
 
         $clone = $project->replicate();
+        $clone->user_id = $request->user()->id;
+        $clone->workspace_id = $workspace->id;
         $clone->name = $project->name . ' (Copy)';
         $clone->status = 'draft';
         $clone->slug = Str::slug($clone->name) . '-' . Str::random(4);
@@ -1500,16 +1651,16 @@ class ProjectController extends Controller
 
     public function destroy(Request $request, BusinessProject $project): RedirectResponse
     {
-        $this->authorizeOwner($request, $project);
+        $this->authorizeOwner($request, $project, 'delete');
 
         $project->delete();
 
         return redirect()->route('dashboard')->with('success', 'Project deleted.');
     }
 
-    protected function authorizeOwner(Request $request, BusinessProject $project): void
+    protected function authorizeOwner(Request $request, BusinessProject $project, string $ability = 'edit'): void
     {
-        if ($project->user_id !== $request->user()->id) {
+        if (!app(WorkspaceService::class)->canAccessProject($request->user(), $project, $ability)) {
             abort(403, 'Unauthorized access to project.');
         }
     }

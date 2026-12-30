@@ -23,7 +23,14 @@ export default function AppLayout({
     projectCount = 0,
     conflictCount = 0,
 }: PropsWithChildren<AppLayoutProps>) {
-    const { auth } = usePage().props as { auth?: { user?: { name?: string; email?: string } } };
+    const { auth, billing } = usePage().props as {
+        auth?: { user?: { name?: string; email?: string } };
+        billing?: {
+            workspace?: { id: number; name: string; type: string; role: string };
+            plan?: { code: string; name: string } | null;
+            credits?: { available: number; reserved: number; monthly_allowance: number | null };
+        } | null;
+    };
     const user = auth?.user || { name: 'User', email: '' };
     const initials = getInitials(user.name);
     const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -31,6 +38,7 @@ export default function AppLayout({
 
     const isDashboard = Boolean(route().current('dashboard'));
     const isCreate = Boolean(route().current('projects.create'));
+    const isBilling = Boolean(route().current('billing.index'));
     const isSettings = Boolean(route().current('profile.edit'));
 
     useEffect(() => {
@@ -82,6 +90,13 @@ export default function AppLayout({
             href: route('projects.create'),
             icon: 'add_box',
             active: isCreate,
+        },
+        {
+            name: 'Billing & Usage',
+            href: route('billing.index'),
+            icon: 'credit_card',
+            active: isBilling,
+            count: typeof billing?.credits?.available === 'number' ? billing.credits.available : null,
         },
         {
             name: 'Settings',

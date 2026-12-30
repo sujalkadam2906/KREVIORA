@@ -1,9 +1,11 @@
 <?php
 
+use App\Http\Controllers\BillingController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\PublicSiteController;
+use App\Http\Controllers\RazorpayWebhookController;
 use App\Services\DomainManagementService;
 use App\Services\PublishingService;
 use App\Services\SeoService;
@@ -27,6 +29,9 @@ Route::get('/', function (Request $request, DomainManagementService $domains, Pu
 // Technical SEO Routes
 Route::get('/sitemap.xml', [PublicSiteController::class, 'sitemap'])->name('sitemap.xml');
 Route::get('/robots.txt', [PublicSiteController::class, 'robots'])->name('robots.txt');
+
+// Razorpay Webhook Endpoint (CSRF-exempt; authenticated via X-Razorpay-Signature)
+Route::post('/webhooks/razorpay', [RazorpayWebhookController::class, 'handle'])->name('webhooks.razorpay');
 
 // Public Website Routes (No Auth Required)
 Route::get('/sites/{slug}', [PublicSiteController::class, 'show'])->name('sites.show');
@@ -84,6 +89,26 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Actions
     Route::post('/projects/{project}/duplicate', [ProjectController::class, 'duplicate'])->name('projects.duplicate');
     Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])->name('projects.destroy');
+
+    // Billing, Subscriptions, Workspaces, Payments & Credits (Screen 07 & 08)
+    Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
+    Route::get('/billing/ledger', [BillingController::class, 'ledger'])->name('billing.ledger');
+    Route::get('/billing/usage', [BillingController::class, 'usage'])->name('billing.usage');
+    Route::get('/billing/payments', [BillingController::class, 'payments'])->name('billing.payments');
+    Route::post('/billing/checkout/subscription', [BillingController::class, 'startSubscriptionCheckout'])->name('billing.checkout.subscription');
+    Route::post('/billing/checkout/subscription/verify', [BillingController::class, 'verifySubscriptionCheckout'])->name('billing.checkout.subscription.verify');
+    Route::post('/billing/checkout/topup', [BillingController::class, 'startTopUpCheckout'])->name('billing.checkout.topup');
+    Route::post('/billing/checkout/topup/verify', [BillingController::class, 'verifyTopUpCheckout'])->name('billing.checkout.topup.verify');
+    Route::post('/billing/subscription/downgrade', [BillingController::class, 'scheduleDowngrade'])->name('billing.subscription.downgrade');
+    Route::post('/billing/subscription/sync', [BillingController::class, 'syncSubscription'])->name('billing.subscription.sync');
+    Route::post('/billing/workspaces/switch', [BillingController::class, 'switchWorkspace'])->name('billing.workspaces.switch');
+    Route::post('/billing/workspaces', [BillingController::class, 'createAgencyWorkspace'])->name('billing.workspaces.store');
+    Route::post('/billing/workspaces/members', [BillingController::class, 'addMember'])->name('billing.members.store');
+    Route::patch('/billing/workspaces/members/{member}', [BillingController::class, 'updateMemberRole'])->name('billing.members.update');
+    Route::delete('/billing/workspaces/members/{member}', [BillingController::class, 'removeMember'])->name('billing.members.destroy');
+    Route::post('/billing/subscription/switch', [BillingController::class, 'switchPlan'])->name('billing.subscription.switch');
+    Route::post('/billing/subscription/cancel', [BillingController::class, 'cancelSubscription'])->name('billing.subscription.cancel');
+    Route::post('/billing/subscription/resume', [BillingController::class, 'resumeSubscription'])->name('billing.subscription.resume');
 
     // Profile
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

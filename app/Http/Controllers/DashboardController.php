@@ -4,17 +4,19 @@ namespace App\Http\Controllers;
 
 use App\Models\BusinessEvidence;
 use App\Models\BusinessFact;
+use App\Services\WorkspaceService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, WorkspaceService $workspaces): Response
     {
         $user = $request->user();
+        $workspace = $workspaces->resolveCurrentWorkspace($user);
 
-        $projectModels = $user->projects()
+        $projectModels = $workspace->projects()
             ->withCount([
                 'evidences',
                 'facts',

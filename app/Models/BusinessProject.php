@@ -13,6 +13,7 @@ class BusinessProject extends Model
 
     protected $fillable = [
         'user_id',
+        'workspace_id',
         'name',
         'city',
         'category',
@@ -49,6 +50,11 @@ class BusinessProject extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function workspace(): BelongsTo
+    {
+        return $this->belongsTo(Workspace::class);
     }
 
     public function evidences(): HasMany

@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import OnboardingStepper from '@/Components/Projects/OnboardingStepper';
 import BusinessIdentityCard from '@/Components/Projects/BusinessIdentityCard';
 import SourceUploader from '@/Components/Projects/SourceUploader';
 import BusinessLinksSection from '@/Components/Projects/BusinessLinksSection';
 import GuidedDetailsSection from '@/Components/Projects/GuidedDetailsSection';
+import ThemePicker from '@/Components/Projects/ThemePicker';
 import ReadinessRail from '@/Components/Projects/ReadinessRail';
 import {
     CreateProps,
@@ -21,6 +22,7 @@ export default function Create({
     project,
     existingFiles = [],
     uploadLimits = DEFAULT_UPLOAD_LIMITS,
+    projectAllowance,
     isEditing = false,
 }: CreateProps) {
     const existingProfile = project?.profile_data || {};
@@ -70,7 +72,7 @@ export default function Create({
         profile_data: {} as Record<string, any>,
     });
 
-    // Warn on accidental browser refresh/close while unsaved edits exist
+    // Warn on accidental browser refresh/close or Inertia navigation while unsaved edits exist
     useEffect(() => {
         const handleBeforeUnload = (e: BeforeUnloadEvent) => {
             if (isDirtyRef.current && !processing) {
@@ -78,8 +80,20 @@ export default function Create({
                 e.returnValue = '';
             }
         };
+        const removeInertiaBefore = router.on('before', (event) => {
+            if (isDirtyRef.current && !processing) {
+                const method = event.detail.visit.method;
+                if (method === 'get') {
+                    return window.confirm('You have unsaved project changes. Leave this page without saving?');
+                }
+            }
+            return true;
+        });
         window.addEventListener('beforeunload', handleBeforeUnload);
-        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+        return () => {
+            window.removeEventListener('beforeunload', handleBeforeUnload);
+            removeInertiaBefore();
+        };
     }, [processing]);
 
     const updateField = <K extends keyof typeof data>(field: K, value: (typeof data)[K]) => {
@@ -318,6 +332,27 @@ export default function Create({
                     isEditing={isEditing}
                 />
 
+                {/* Project limit notice (Screen 07 entitlement feedback) */}
+                {!isEditing && !currentProjectId && projectAllowance && !projectAllowance.allowed && (
+                    <div
+                        role="alert"
+                        className="rounded-xl border border-app-warning/35 bg-app-warning-bg px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-app-warning"
+                    >
+                        <div className="flex items-start gap-2.5">
+                            <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5" aria-hidden="true">warning</span>
+                            <p className="font-body text-[13px] font-medium">
+                                {projectAllowance.reason || 'Your workspace has reached its project limit.'}
+                            </p>
+                        </div>
+                        <Link
+                            href={route('billing.index')}
+                            className="font-label text-[12.5px] font-semibold underline underline-offset-2 shrink-0"
+                        >
+                            Manage plan &amp; workspaces
+                        </Link>
+                    </div>
+                )}
+
                 {/* Top Server Validation Summary */}
                 {errorEntries.length > 0 && (
                     <div
@@ -417,6 +452,31 @@ export default function Create({
                                 }}
                                 onFieldChange={(field, value) => updateField(field as any, value as any)}
                             />
+                        )}
+
+                        {/* In Upload-first, keep website theme selection accessible in a dedicated compact card */}
+                        {mode === 'upload_first' && (
+                            <section className="rounded-xl border border-app-border bg-app-surface p-5 sm:p-6 space-y-4">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div className="space-y-0.5">
+                                        <h3 className="font-title text-[16px] font-semibold text-app-primary">
+                                            Website theme direction
+                                        </h3>
+                                        <p className="font-body text-[12.5px] text-app-secondary">
+                                            Choose one of KREVIORA&apos;s 7 canonical website themes for your generated site.
+                                        </p>
+                                    </div>
+                                    <span className="rounded-full bg-teal-tint border border-teal/30 px-2 py-0.5 font-mono text-[10px] text-teal-ink shrink-0">
+                                        Persisted
+                                    </span>
+                                </div>
+                                <ThemePicker
+                                    selectedTheme={data.preferred_theme}
+                                    preferredColors={data.preferred_colors}
+                                    onSelectTheme={(id) => updateField('preferred_theme', id)}
+                                    onChangeColors={(val) => updateField('preferred_colors', val)}
+                                />
+                            </section>
                         )}
 
                         {/* In Guided-first, still allow optional supporting uploads without blocking */}

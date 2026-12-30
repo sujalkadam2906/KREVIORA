@@ -29,7 +29,7 @@ export default function BusinessLinksSection({
                         Online business links
                     </h3>
                     <p className="font-body text-[12.5px] text-app-secondary">
-                        Public websites, social profiles, or map listings. Links are validated safely and read during submission — never before.
+                        Public websites, social profiles, or map listings. We add <span className="font-mono text-[11px]">https://</span> automatically if omitted and read links safely during submission.
                     </p>
                 </div>
                 <span className="font-mono text-[10.5px] uppercase tracking-wider text-app-muted shrink-0">
@@ -60,7 +60,10 @@ export default function BusinessLinksSection({
                                     </span>
                                     <input
                                         id={`business-link-${idx}`}
-                                        type="url"
+                                        type="text"
+                                        inputMode="url"
+                                        autoCapitalize="none"
+                                        autoCorrect="off"
                                         value={link}
                                         onChange={(e) => onChange(idx, e.target.value)}
                                         placeholder={hint.placeholder}
