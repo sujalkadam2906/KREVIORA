@@ -209,7 +209,30 @@ php vendor/bin/phpunit
 
 ---
 
-## 10. Author
+## 10. Documentation Structure
+
+```text
+docs/
+├── architecture/       # System design, AI fact integrity, subscriptions, Razorpay, ADR decisions
+├── deployment/         # Checklists, deployment guides, environment variable matrix
+├── development/        # Implementation plans
+├── learning-guide/     # Comprehensive walkthroughs, diagrams, PDF notes
+├── project-history/    # Legacy technical & demo guides (VerityWeb history)
+├── project-reports/    # Audit, security, handover, and milestone reports
+└── testing/            # Testing guides, reports, and Screen 08 test plan
+```
+
+Key documents:
+- [docs/architecture/DECISIONS.md](docs/architecture/DECISIONS.md)
+- [docs/architecture/SUBSCRIPTIONS_AND_CREDITS.md](docs/architecture/SUBSCRIPTIONS_AND_CREDITS.md)
+- [docs/architecture/BILLING_AND_RAZORPAY.md](docs/architecture/BILLING_AND_RAZORPAY.md)
+- [docs/deployment/ENVIRONMENT_VARIABLE_MATRIX.md](docs/deployment/ENVIRONMENT_VARIABLE_MATRIX.md)
+- [docs/testing/SCREEN_08_TEST_PLAN.md](docs/testing/SCREEN_08_TEST_PLAN.md)
+- [docs/project-history/VERITYWEB_COMPLETE_DEMO_AND_TECHNICAL_GUIDE.md](docs/project-history/VERITYWEB_COMPLETE_DEMO_AND_TECHNICAL_GUIDE.md)
+
+---
+
+## 11. Author
 
 - **Sujal Kadam** — [github.com/sujalkadam2906](https://github.com/sujalkadam2906)
 
